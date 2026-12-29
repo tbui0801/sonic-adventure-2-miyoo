@@ -1,0 +1,6 @@
+# Data the generator does not turn into C, by program and name. The disc's own copy serves: it lies in the stage's place, whole but for its head.
+stg19 versus_sonic_1_land
+stg21 flag_shadow_support_texlist flag_bright_support_texlist flag_shadow_support flag_bright_support
+stg23 flag_shadow_support_texlist flag_bright_support_texlist flag_shadow_support flag_bright_support
+stg25 painting_
+stg26 painting_

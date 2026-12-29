@@ -1,0 +1,46 @@
+# Sonic Adventure 2 on the Miyoo Mini Plus
+
+Runs the Dreamcast version of Sonic Adventure 2 on a Miyoo Mini Plus with Onion, as a program of its own and not in an emulator. **Bring your own disc**: nothing of the game is in here.
+
+It works by compiling the [decompilation](https://github.com/reshaped/sonic-adventure-2) for the Miyoo's ARM processor. What this repository adds is the console around it: the graphics chip drawn in software, the sound chip, the memory card, buttons, save states, and the PC version's Chao stat panel.
+
+## Build it
+
+You need [Docker](https://www.docker.com/), about 10 GB of free space, and an image of the **US** disc you own (`.gdi`, `.cue`, `.chd`, `.7z` or `.zip`; not `.cdi`).
+
+```sh
+./build.sh "Sonic Adventure 2 (USA).chd"
+```
+
+Or put the image into the folder `disc/` and run `./build.sh`. It checks the disc, fetches the decompilation and SH4ZAM, takes the game's data off the disc, and compiles. If it stops, run it again: it goes on where it was.
+
+Then copy what is in `build/card` onto the root of the Miyoo's card. That folder has your disc's files in it, so keep it to yourself.
+
+## Play
+
+Start it from **Ports**; Onion's Game Switcher only knows games started there.
+
+| Button | |
+|---|---|
+| D-pad | move |
+| A | jump |
+| B | action |
+| X, Y | the console's X and Y |
+| L, R | turn the camera |
+| MENU | keep your place and leave |
+| POWER | keep your place and sleep |
+| SELECT + START | leave without keeping your place |
+
+Your saves are in `App/SonicAdventure2/saves`. A place kept with MENU or POWER only loads in the build it was made with; normal saves carry over.
+
+`python3 tools/open_save.py SONIC2___S01 SONIC2___S02` makes a second save file with everything unlocked.
+
+## What works
+
+Menus, all three stories, every one-player stage, bosses, karts and Chao World start and run, at about 25 to 50 pictures a second. Missing: the films (they are skipped), reverb, shadows. Not tried: two-player, Chao races, the Chao kindergarten.
+
+How it is made, and how to test it: [NOTES.md](NOTES.md).
+
+## Rights
+
+Not connected with SEGA. Sonic Adventure 2 is SEGA's. The decompilation has no license, so its code is not in here; `build.sh` fetches it from its authors. `external/minimp3` is CC0.

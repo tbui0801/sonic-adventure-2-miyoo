@@ -1,0 +1,166 @@
+/* main.c: starts the game, straight in a stage. The game's own loop is main() in src/main.c; this is the same, less the menus. */
+#include <ninja.h>
+#include <shinobi.h>
+#include <stdlib.h>
+#include "camera/camera.h"
+#include "main.h"
+#include "os/os.h"
+#include "sound/sound.h"
+#include "stage/stage.h"
+#include "player/player.h"
+#include "system/sequence.h"
+#include "system/flags.h"
+#include <string.h>
+#include "system/frame.h"
+#include "system/game_state.h"
+#include "system/loader.h"
+#include "system/snapshot.h"
+#include "system/task.h"
+#include "system/timer.h"
+void game_init(void);
+int game_mode_step(void);
+void hardware_start(void);
+int compare_run(const char *path);
+extern unsigned pictures;
+extern unsigned draw_us; /* time spent in the software renderer */
+
+void audio_start(void);
+/* How many sixtieths of a second a picture of play stands for. The game reckons it from the console's timers, where the graphics chip draws
+ * beside the processor; here the drawing is part of the wait, and it came out a third too fast. So: what the clock says, at most 4. */
+int port_steps(void)
+{
+    static uint64_t last;
+    static float owed;
+    if (os_env("SA2_SKIP")) return 2;
+    const uint64_t now = os_game_us();
+    const float passed = (float)(now - last) * (59.94f / 1e6f);
+    int n;
+    last = now;
+    if (passed > 30) owed = 1; else owed += passed; /* after a pause or a load */
+    n = (int)owed;
+    if (n < 1) n = 1;
+    if (n > 4) n = 4;
+    owed -= (float)n;
+    if (owed > 1) owed = 1;
+    if (owed < -1) owed = -1;
+    return n;
+}
+static void (*wait_for_frame)(void) = frame_wait;
+/* SA2_SKIP=N, for tests: as fast as it goes, and only every Nth picture is drawn */
+extern volatile int frame_countdown;
+static void no_wait(void) { frame_countdown = 0; frame_wait(); }
+void game_set_frame_wait(void (*wait)(void)) { wait_for_frame = wait ? wait : frame_wait; }
+
+/* where no picture is under way and nothing of the game's is on the stack */
+static int keep_place(void)
+{
+    uint32_t lists[LISTS];
+    int i, ok;
+    set_imask(IMASK_ALL);
+    for (i = 0; i < LISTS; i++) lists[i] = kmGetCurrentVertexOffset(i) * 4;
+    ok = os_state_save(lists);
+    set_imask(0);
+    return ok;
+}
+void hardware_restored(void);
+
+int main(void)
+{
+    const char *demo = os_env("SA2_DEMO"), *limit = os_env("SA2_PICTURES"), *stage = os_env("SA2_STAGE");
+    const unsigned keep_at = os_env("SA2_KEEP_AT") ? (unsigned)atoi(os_env("SA2_KEEP_AT")) : 0; /* for tests: MENU at this picture */
+    unsigned most = 0, steps = 0;
+    while (limit && *limit >= '0' && *limit <= '9') most = most * 10 + (unsigned)(*limit++ - '0');
+    os_start();
+    const int back = os_state_load();
+    if (back) hardware_restored();
+    hardware_start();
+    audio_start();
+    if (os_env("SA2_COMPARE")) os_exit(compare_run(os_env("SA2_COMPARE")));
+    if (!back) {
+        game_init();
+        os_log("game started");
+        game_state.region = REGION_US;
+    }
+    if (!back && (demo || stage)) { /* straight into a stage */
+        const int id = stage ? atoi(stage) : STAGE_CITY_ESCAPE;
+        game_state.text_language = 1;
+        game_state.voice_language = VOICE_ENGLISH;
+        stage_set_current(id);
+        stage_set_next(id);
+        stage_set_character(0, os_env("SA2_CHARACTER") ? atoi(os_env("SA2_CHARACTER")) : PLAYER_SONIC);
+        stage_set_character(1, -1);
+        game_state.mission = MISSION_FIRST;
+        game_state.mode = demo ? GAME_MODE_DEMO : GAME_MODE_STAGE;
+        if (demo) game_state.demo = DEMO_ON;
+    }
+    if (os_env("SA2_SKIP")) wait_for_frame = no_wait;
+    if (!back && os_env("SA2_STORY")) { /* SEQUENCE:STEP of src/system/sequence.c: 1 hero, 2 dark, 3 last */
+        const char *step = strchr(os_env("SA2_STORY"), ':');
+        game_state.text_language = 1;
+        game_state.voice_language = VOICE_ENGLISH;
+        sequence_start(atoi(os_env("SA2_STORY")));
+        game_flags[FLAG_SEQUENCE_STEP] = step ? atoi(step + 1) : 0;
+        game_state.mode = GAME_MODE_SEQUENCE;
+    }
+    if (!back && os_env("SA2_EVENT")) { /* one cutscene, then the title */
+        game_state.text_language = 1;
+        game_state.voice_language = VOICE_ENGLISH;
+        sequence_start(SEQUENCE_LAST);
+        sequence_events[0] = atoi(os_env("SA2_EVENT"));
+        sequence_events[1] = sequence_events[2] = sequence_events[3] = -1;
+        game_state.mode = GAME_MODE_EVENT;
+        game_state.next_mode = GAME_MODE_TO_MENU;
+    }
+    uint64_t start = os_us(), last = start;
+    unsigned busy = 0, worst = 0, pictures_then = 0;
+    while (!most || pictures < most) {
+        int asked = os_asked();
+        if (keep_at && pictures == keep_at && !back) asked = ASK_SWITCH;
+        if (asked & ASK_LEAVE) { os_state_forget(); break; }
+        if (asked) {
+            const int kept = keep_place();
+            if (asked & ASK_END) break;
+            if (asked & ASK_SWITCH && kept) { os_switcher(); break; }
+        }
+        uint64_t began = os_us();
+        timer_frame_start();
+        if (demo || stage) camera_draw_restart(); /* the menus, which are left out, would have moved its count on */
+        if (game_mode_step() == -1) break;
+        if (stage && os_env("SA2_AGAIN") && game_state.mode == GAME_MODE_TO_MENU) { os_log("again"); stage_set_current(atoi(stage)); stage_set_next(atoi(stage)); game_state.mode = GAME_MODE_STAGE; } /* for tests: over and over */
+        if ((demo || stage) && (game_state.mode == GAME_MODE_TO_MENU || game_state.mode == GAME_MODE_MENU)) break;
+        timer_mark();
+        sound_update();
+        timer_lap();
+        game_state.total_steps += frame_step_count;
+        snapshot_current->total_steps += frame_step_count;
+        snapshots_swap();
+        timer_frame_end();
+        { unsigned us = (unsigned)(os_us() - began); busy += us; if (us > worst) worst = us; }
+        wait_for_frame();
+        if (os_env("SA2_MOVES") && player_records[0] && player_work[0] && steps > 110) { /* what moves the player, a line a picture */
+            const struct player *r = player_records[0]; const struct task_work *w = player_work[0];
+            os_log("%u at %.1f %.1f %.1f ang %x %x %x spd %.3f %.3f %.3f accel %.3f %.3f %.3f gravity %.3f normal %.2f %.2f %.2f flags %x ground %x lock %d mode %d", steps, w->pos.x, w->pos.y, w->pos.z,
+                   w->ang.x & 0xffff, w->ang.y & 0xffff, w->ang.z & 0xffff, r->spd.x, r->spd.y, r->spd.z, r->accel.x, r->accel.y, r->accel.z, r->consts.gravity, r->ground_normal.x, r->ground_normal.y, r->ground_normal.z,
+                   w->flags & 0xffff, (unsigned)r->ground_flags, r->stick_lock, w->mode);
+        }
+        if (os_env("SA2_PEEK")) { /* for tests: tell when a word of the memory changes */
+            static uint32_t was;
+            const uint32_t is = *(const uint32_t *)strtoul(os_env("SA2_PEEK"), NULL, 16);
+            if (is != was) os_log("step %u: %s holds %08x", steps, os_env("SA2_PEEK"), (unsigned)is);
+            was = is;
+        }
+        if (++steps % 60 == 0) {
+            const uint64_t now = os_us();
+            /* the renderer's part may run inside or outside the busy part, so it is given on its own */
+            os_log("speed: %.1f pictures a second; busy %.1f ms a picture, worst %.1f; renderer %.1f ms", (pictures - pictures_then) * 1e6 / (double)(now - last), busy / 60e3, worst / 1e3, draw_us / 60e3);
+            last = now; busy = worst = draw_us = 0; pictures_then = pictures;
+            const struct task_work *w = player_work[0];
+            os_log("step %u, picture %u, stage steps %u, mini event %d, clock %d:%02d stopped %d, %d steps a picture, mode %d, at %d %d %d", steps, pictures, (unsigned)game_state.steps,
+                   game_state.mini_event_running, game_state.minute, game_state.second, game_state.clock_stopped, frame_step_count, w ? w->mode : -1,
+                   w ? (int)w->pos.x : 0, w ? (int)w->pos.y : 0, w ? (int)w->pos.z : 0);
+        }
+    }
+    os_log("%u pictures in %.1f s", pictures, (os_us() - start) / 1e6);
+    os_log("the end, mode %d", (int)game_state.mode);
+    os_exit(0);
+}
