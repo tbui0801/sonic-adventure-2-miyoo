@@ -1,4 +1,4 @@
-/* nothing.c: calls that have nothing to do here: films, vibration, network, start and end of the hardware. All give 0. */
+/* nothing.c: calls that have nothing to do here: films, vibration, network, start and end of the hardware. All give 0 but where said. */
 int adxpd_internal_error;
 int nothing(void) { return 0; }
 int crash_install(void) __attribute__((alias("nothing")));
@@ -25,7 +25,7 @@ int kmfSetNoWaitVSyncAtDisplayModeChange(void) __attribute__((alias("nothing")))
 int kmiDMAtoTARequest(void) __attribute__((alias("nothing")));
 int kmiWaitForFinishDMA(void) __attribute__((alias("nothing")));
 int mwPlyPreInitSofdec(void) __attribute__((alias("nothing")));
-int ntInfIsNetworkInfo(void) __attribute__((alias("nothing")));
+int ntInfIsNetworkInfo(void) { return -4; } /* there is no network to know of; 0 would promise its data */
 int ntLDBrowser(void) __attribute__((alias("nothing")));
 int ntUtlExit(void) __attribute__((alias("nothing")));
 int ntUtlGetFlag(void) __attribute__((alias("nothing")));
@@ -104,10 +104,10 @@ int apiask_36_NextBunsetu(void) __attribute__((alias("nothing")));
 int apiask_37_FirstHenkanToKata(void) __attribute__((alias("nothing")));
 int apiask_38_FirstHenkanToHira(void) __attribute__((alias("nothing")));
 int comkan_init(void) __attribute__((alias("nothing")));
-int end_dteapicc(void) __attribute__((alias("nothing")));
-int init_dteapicc(void) __attribute__((alias("nothing")));
-int ntInfGetNetworkInfo3(void) __attribute__((alias("nothing")));
-int ntInfInit(void) __attribute__((alias("nothing")));
+int (*end_dteapicc)(void) = nothing;
+int (*init_dteapicc)(void) = nothing;
+int ntInfGetNetworkInfo3(void) { return -4; } /* there is no network to know of; 0 would promise its data */
+int ntInfInit(void) { return -4; } /* there is no network to know of; 0 would promise its data */
 int pdKbdExit(void) __attribute__((alias("nothing")));
 int pdKbdGetData(void) __attribute__((alias("nothing")));
 int pdKbdInit(void) __attribute__((alias("nothing")));
@@ -118,11 +118,11 @@ int ntInfExit(void) __attribute__((alias("nothing")));
 int AvepppTerminate(void) __attribute__((alias("nothing")));
 int AvepppOpen(void) __attribute__((alias("nothing")));
 int ADNS_Initialize(void) __attribute__((alias("nothing")));
-int init_dspdbcc(void) __attribute__((alias("nothing")));
-int end_pacingcc(void) __attribute__((alias("nothing")));
-int init_pacingcc(void) __attribute__((alias("nothing")));
-int init_targetcc(void) __attribute__((alias("nothing")));
-int init_RamDownlcc(void) __attribute__((alias("nothing")));
+int (*init_dspdbcc)(void) = nothing;
+int (*end_pacingcc)(void) = nothing;
+int (*init_pacingcc)(void) = nothing;
+int (*init_targetcc)(void) = nothing;
+int (*init_RamDownlcc)(void) = nothing;
 int AT_init(void) __attribute__((alias("nothing")));
 int vsFinishVSyncProc(void) __attribute__((alias("nothing")));
 unsigned long htonl(unsigned long host);

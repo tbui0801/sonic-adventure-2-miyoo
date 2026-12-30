@@ -49,7 +49,7 @@ static void (*wait_for_frame)(void) = frame_wait;
 /* SA2_SKIP=N, for tests: as fast as it goes, and only every Nth picture is drawn */
 extern volatile int frame_countdown;
 static void no_wait(void) { frame_countdown = 0; frame_wait(); }
-void game_set_frame_wait(void (*wait)(void)) { wait_for_frame = wait ? wait : frame_wait; }
+void game_set_frame_wait(void (*wait)(void)) { (void)wait; } /* only the kindergarten asks, to give its modem the wait: there is none */
 
 /* where no picture is under way and nothing of the game's is on the stack */
 static int keep_place(void)

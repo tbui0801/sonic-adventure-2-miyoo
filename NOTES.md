@@ -14,7 +14,7 @@ In qemu and in miyoo-lab: logos, title, menus, saving, Hero story, its cutscenes
 effects play. Every one-player stage, boss, kart race and Chao World starts and runs for 20 seconds (`tools/sweep.sh`); only City Escape was played on.
 On the user's Mini Plus (first build): plays well, 20 to 50 pictures a second in City Escape. Text was unreadable at 320x240 and the game ran a third too fast; both changed
 since, not yet tried there. Missing: films (.SFD, .M1V), reverb and the voices' filter, modifier-volume shadows.
-Not tried: the two-player stages, Chao races and kindergarten, a stage played to its end.
+Not tried: the two-player stages, a stage played to its end; of the Chao races, Party Race and those after the beginners'.
 
 ## How it works
 
@@ -85,3 +85,11 @@ qemu's milliseconds say little: vector instructions are slow there. On the devic
 - `tools/open_save.py BASE OUT` makes a main save with everything open (180 emblems), for tests: `build/open/SONIC2___S02`, File 02 beside the user's File 01. Tried in the menus: story scenes, stage select, bosses, karts. The load box has CANCEL chosen first; START on a file is for deleting it.
 - The cross (`cross()` in `port/hardware.c`): a slant holds 70 ms after one of its two ways lifts, or the player turns some 23 degrees on every release of a slant. `os_buttons` also asks the kernel which buttons are down (EVIOCGKEY), so that a release nobody told us of cannot leave one stuck; the lab has no such list and answers nothing.
 - Anything of ours that draws must set its blending first: the jump ball leaves "add light" behind (the Chao panel turned white).
+
+## Chao races and kindergarten (Dec 29)
+- `tools/area.sh NAME AREA CARD KEYS PICTURES` goes straight to the races' hall (5) or the kindergarten (6). `SA2_CHAO_TEST=02` first makes the garden's Chao strong, `12` takes it along held; `SA2_KINDER=ADDRESS:ROOM` opens a room (address of `kinder_request_room` in decimal). `build/leaf` is a card with one Chao.
+- The kindergarten's start calls the modem library through pointers to functions, so its stand-ins in `port/os/nothing.c` are pointers too (functions there crashed it). `ntInf*` give an error, not 0: 0 promises an internet account's data.
+- After a race the game draws the crabs once more with textures it has let go. The Dreamcast can read address 0; here the Makefile's `njkm.c` patch gives an empty texture instead.
+- The panel is not drawn in the kindergarten, where it lay over the menus.
+- Test scripts move their last results to `build/old` and delete nothing.
+- Compiled files can go stale when a patch or header changes: a clean copy of the project built by `build.sh` is the way to tell.

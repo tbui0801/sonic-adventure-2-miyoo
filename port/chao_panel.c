@@ -246,7 +246,7 @@ static void panel_draw(struct task *task)
     static const Uint32 in = 0xb0206890, line = 0xffc8c800;
     int i, k, n;
     (void)task;
-    if (!alpha || !who) return;
+    if (!alpha || !who || chao_current_area() == CHAO_AREA_KINDERGARTEN) return; /* its rooms' menus are there */
     /* what was drawn before may have left its own: the ball Sonic jumps in adds light, and the panel came out white */
     njColorBlendingMode(NJD_SOURCE_COLOR, NJD_COLOR_BLENDING_SRCALPHA);
     njColorBlendingMode(NJD_DESTINATION_COLOR, NJD_COLOR_BLENDING_INVSRCALPHA);
@@ -297,11 +297,26 @@ static void panel_draw(struct task *task)
 
 /* ---- each step */
 static void test(void);
+/* SA2_CHAO_AREA=N: for tests, from the lobby straight to an area of garden.h: 5 the races' hall, 6 the kindergarten */
+static void go_to_area(void)
+{
+    static int t, inside;
+    /* SA2_KINDER=ADDRESS:ROOM: a room of the kindergarten, by the address, in decimal, of its kinder_request_room */
+    if (chao_current_area() == CHAO_AREA_KINDERGARTEN && os_env("SA2_KINDER") && ++inside == 200) {
+        const char *p = os_env("SA2_KINDER");
+        const int at = atoi(p);
+        while (*p && *p++ != ':') {}
+        if (at) ((void (*)(int, int))at)(atoi(p), 0);
+    }
+    const char *area = os_env("SA2_CHAO_AREA");
+    if (area && !os_env("SA2_CHAO_TEST") && chao_current_area() == CHAO_AREA_LOBBY && ++t == 100) chao_change_area(atoi(area));
+}
 static void panel_step(struct task *task)
 {
     int i, n, seen = 0;
     (void)task;
     if (os_env("SA2_CHAO_TEST")) test();
+    go_to_area();
     n = garden_object_count(GARDEN_OBJECT_CHAO);
     for (i = 0; i < n; i++) {
         struct task *chao = garden_active_object(GARDEN_OBJECT_CHAO, i);
@@ -352,7 +367,7 @@ void chao_panel_colors(void)
 
 /* SA2_CHAO_TEST=KINDS: for tests, a Chao is made before the player, and every ten seconds it is given the next thing of KINDS, a letter each: a to y
  * the animals and Drives in the game's order (v to y the Drives), 1 to pick it up, 2 to
- * leave for the lobby and come back, 3 to make it ready to change its shape (into a swimmer), 4 to be reborn, 5 a garden fruit, 6 a Chao fruit, 7 to lay an egg with itself, 8 to forget the panel's numbers, 9 to put the others beside the player, . to wait */
+ * leave for the lobby and come back, 3 to make it ready to change its shape (into a swimmer), 4 to be reborn, 5 a garden fruit, 6 a Chao fruit, 7 to lay an egg with itself, 8 to forget the panel's numbers, 9 to put the others beside the player, 0 to make it strong, . to wait */
 static void test(void)
 {
     static int t, next;
@@ -362,8 +377,8 @@ static void test(void)
     NJS_POINT3 at;
     const int area = chao_current_area();
     if (area < CHAO_AREA_NEUTRAL || area > CHAO_AREA_DARK) {
-        if (away == 1) { away = 2; t = 0; }
-        if (++t == 100) chao_change_area(CHAO_AREA_NEUTRAL);
+        if (away == 1) { away = 2; t = 0; } /* the first step there */
+        if (++t == 100) chao_change_area(away && os_env("SA2_CHAO_AREA") ? atoi(os_env("SA2_CHAO_AREA")) : CHAO_AREA_NEUTRAL);
         return;
     }
     if (!player_work[0] || away == 1) return;
@@ -404,8 +419,9 @@ static void test(void)
     else if (t % 600 == 100 && kinds[next]) {
         NJS_VECTOR speed = { 0.0F, 0.0F, 0.0F };
         const int kind = kinds[next++] - 'a';
-        player_let_go(0);
+        if (kinds[next - 1] != '2') player_let_go(0); /* a held Chao comes along */
         switch (kinds[next - 1]) {
+        case '0': for (i = 0; i < 5; i++) { int n; for (n = 0; n < 30; n++) add(mine, i, 100); of(mine)->stats[skill_of[i]] = 1500; } tell(mine, "strong"); return;
         case '9': return;
         case '1': player_hand_task(0, mine); return;
         case '2': tell(mine, "leaves"); away = 1; t = 0; chao_change_area(CHAO_AREA_LOBBY); return;

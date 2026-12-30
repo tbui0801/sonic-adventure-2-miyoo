@@ -37,7 +37,7 @@ Your saves are in `App/SonicAdventure2/saves`. A place kept with MENU or POWER o
 
 ## What works
 
-Menus, all three stories, every one-player stage, bosses, karts and Chao World start and run, at about 25 to 50 pictures a second. Missing: the films (they are skipped), reverb, shadows. Not tried: two-player, Chao races, the Chao kindergarten.
+Menus, all three stories, every one-player stage, bosses, karts and Chao World start and run, at about 25 to 50 pictures a second. Missing: the films (they are skipped), reverb, shadows. The four beginner Chao races and the kindergarten's rooms work; its online board stays closed. Not tried: two-player, a Party Race, the later Chao races.
 
 How it is made, and how to test it: [NOTES.md](NOTES.md).
 

@@ -107,6 +107,10 @@ $(OUT)/sdk/sdk/ninja/njSystem.o: $D/sdk/ninja/njSystem.c Makefile
 $(OUT)/main/src/main.o: GAME += -Dmain=sa2_main -Dgame_set_frame_wait=sa2_set_frame_wait -DREGION=REGION_US
 $(OUT)/shz/%.o: $(SH)/source/%.c
 	@mkdir -p $(@D); $(CC) $(CF) -I$(SH)/include -c $< -o $@
+# a texture already let go, as the crabs' is on the last step of a Chao race: the Dreamcast has something to read at address 0
+$(OUT)/sdk/sdk/ninja/njkm.o: $D/sdk/ninja/njkm.c Makefile
+	@mkdir -p build/patched $(@D); sed 's/\.texaddr;/&\n    static NJS_TEXMEMLIST no_texture = { 0xfffffff0 };\n    if (!tex) tex = \&no_texture;/' $< > build/patched/njkm.c; test $$(grep -c 'if (!tex) tex = &no_texture' build/patched/njkm.c) = 3
+	$(CC) $(GAME) -DDREAMCAST $(NOCHECK) -iquote $D/sdk/ninja $(call gen_inc,1st_read,sdk/ninja/njkm.c) $(image_inc) -c build/patched/njkm.c -o $@
 # Linux's headers and the game's do not mix
 $(OUT)/port/os/aica.o: port/os/arm7.h
 # Linux's side keeps its data in sections of its own, which a saved state (port/os/state.c) leaves out; the sound chip is the game's side
