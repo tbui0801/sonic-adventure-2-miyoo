@@ -100,3 +100,5 @@ qemu's milliseconds say little: vector instructions are slow there. On the devic
 - The editor sets the panel's level and the Dreamcast's points (50 a level), and builds the body anew (`chao_change_form`) for a shape, color or jewel. Color names go by the Dreamcast's `body_palette`.
 - No shiny Chao: the Dreamcast never makes their shine (`chao_append_shiny_pass` has no caller). Drawing one reads junk and crashes; calling it hangs on dark shapes, whose parts have no strips.
 - Taking a `panel_patch` out of the Makefile leaves its compiled file behind, and it stays in the build: move that file in `build/arm` aside.
+- The menu's pages are the table `pages` in `chao_options.inc`; rows are THINGS. Animal parts offer only what the kind has for a child or an adult (three kinds have none), and do not count as animals the Chao was given. "Grow up" sets the evolution to its threshold; the cocoon comes once the Chao rests. New eggs carry the color or jewel in both genes, so their young may inherit it; every egg looks the same until it hatches.
+- Test letter `=` keeps the test's Chao before the camera; `chao hatched` in the log gives a newborn's color and jewel.

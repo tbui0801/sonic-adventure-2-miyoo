@@ -24,6 +24,9 @@
 #include "system/areas.h"
 #include "system/pad.h"
 #include "chao/body.h"
+#include "chao/parts.h"
+#include "chao/parts_art.h"
+#include "chao/tuning.h"
 #include "system/task.h"
 #include "system/texture.h"
 
@@ -162,6 +165,7 @@ void chao_panel_hatch(struct chao_parameters *born, const struct chao_parameters
         }
         put(born, i, &s);
     }
+    os_log("chao hatched: color %d jewel %d", born->color, born->texture);
 }
 void chao_panel_breed(struct task *one, struct task *other, struct task *egg)
 {
@@ -378,10 +382,10 @@ void chao_panel_colors(void)
 
 /* SA2_CHAO_TEST=KINDS: for tests, a Chao is made before the player, and every ten seconds it is given the next thing of KINDS, a letter each: a to y
  * the animals and Drives in the game's order (v to y the Drives), 1 to pick it up, 2 to
- * leave for the lobby and come back, 3 to make it ready to change its shape (into a swimmer), 4 to be reborn, 5 a garden fruit, 6 a Chao fruit, 7 to lay an egg with itself, 8 to forget the panel's numbers, 9 to put the others beside the player, 0 to make it strong, - to age an adult by a year, . to wait */
+ * leave for the lobby and come back, 3 to make it ready to change its shape (into a swimmer), 4 to be reborn, 5 a garden fruit, 6 a Chao fruit, 7 to lay an egg with itself, 8 to forget the panel's numbers, 9 to put the others beside the player, 0 to make it strong, - to age an adult by a year, = to keep it before the camera from then on, . to wait */
 static void test(void)
 {
-    static int t, next;
+    static int t, next, pinned;
     static struct task *mine;
     static int away;
     const char *kinds = os_env("SA2_CHAO_TEST");
@@ -406,6 +410,10 @@ static void test(void)
         if (mine) { static int type = -1; if (type != of(mine)->type) { type = of(mine)->type; os_log("chao is of type %d now", type); tell(mine, "shape"); } }
     }
     at = player_work[0]->pos;
+    if (pinned && mine) {
+        const Float s = njSin(player_work[0]->ang.y), c = njCos(player_work[0]->ang.y);
+        mine->work->pos.x = at.x + s * 6.0F - c * 14.0F; mine->work->pos.z = at.z + c * 6.0F + s * 14.0F; mine->work->ang.y = pinned == 1 ? 0xc000 - player_work[0]->ang.y : 0;
+    }
     if (!mine) {
         struct chao_gene gene;
         if (t++ < 1000) t = 1000;
@@ -434,6 +442,7 @@ static void test(void)
         switch (kinds[next - 1]) {
         case '0': for (i = 0; i < 5; i++) { int n; for (n = 0; n < 30; n++) add(mine, i, 100); of(mine)->stats[skill_of[i]] = 1500; } tell(mine, "strong"); return;
         case '9': return;
+        case '=': pinned = 1; return;
         case '-': os_log("chao years: adult %d, life %d of %d", of(mine)->adult_age, of(mine)->life, of(mine)->lifespan);
             if (of(mine)->type == CHAO_CHILD) chao_change_form(mine, CHAO_NORMAL_ADULT);
             of(mine)->age_timer = 0xfff0; return;
