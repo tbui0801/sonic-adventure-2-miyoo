@@ -1,0 +1,42 @@
+# Building
+
+## What you need
+
+- [Docker](https://www.docker.com/), running. Everything else is set up inside it.
+- About 10 GB of free space.
+- An image of the **US** Dreamcast disc you own: `.gdi`, `.cue`, `.chd`, `.7z` or `.zip`. A `.cdi` will not do.
+
+## Build
+
+```sh
+./build.sh "Sonic Adventure 2 (USA).chd"
+```
+
+Or put the image into a folder called `disc` and run `./build.sh`.
+
+The script checks the disc, fetches the decompilation, takes the game's data off your disc, compiles everything, and packs it into `build/card`.
+
+If it stops, run it again. It goes on where it was. `JOBS=2 ./build.sh` is easier on a small computer.
+
+## Put it on the Miyoo
+
+1. Put the Miyoo's SD card into your computer.
+2. Copy everything inside `build/card` to the top level of the card. When updating, merge the folders, and do not delete `App/SonicAdventure2/saves`.
+3. Eject the card, put it back, and start the game from **Ports**.
+
+## If something goes wrong
+
+| What you see | What to do |
+|---|---|
+| "Docker is not running" | Start Docker, then try again |
+| "no usable disc image" | Check that it is the US disc and one of the formats above |
+| It stops halfway | Run `./build.sh` again; the logs are in `build/log` |
+| MENU or POWER did not bring your place back after an update | Expected: a kept place only fits its own build. Normal saves still load |
+
+## Rights
+
+- Not connected with SEGA. Sonic Adventure 2 belongs to SEGA.
+- No game code or game data is in this repository. The screenshots show SEGA's game.
+- The [decompilation](https://github.com/reshaped/sonic-adventure-2) has no license, so its code is not in here either; `build.sh` fetches it from its authors, along with [SH4ZAM](https://github.com/gyrovorbis/sh4zam).
+- `external/minimp3` is CC0.
+- `build/card` contains your disc's files. Do not share it.

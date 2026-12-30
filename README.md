@@ -1,56 +1,32 @@
 # Sonic Adventure 2 on the Miyoo Mini Plus
 
-Runs the Dreamcast version of Sonic Adventure 2 on a Miyoo Mini Plus with Onion, as a program of its own and not in an emulator. **Bring your own disc**: nothing of the game is in here.
+<p align="center"><img src="docs/images/city-escape-front.png" width="420" alt="City Escape on a Miyoo Mini Plus"></p>
 
-It works by compiling the [decompilation](https://github.com/reshaped/sonic-adventure-2) for the Miyoo's ARM processor. What this repository adds is the console around it: the graphics chip drawn in software, the sound chip, the memory card, buttons, save states, and the PC version's Chao stat panel.
+The Dreamcast game, running directly on the Miyoo. It is not an emulator.
 
-## Build it
+| | | |
+|---|---|---|
+| ![Metal Harbor](docs/images/metal-harbor.png) | ![Radical Highway](docs/images/radical-highway.png) | ![Sand Ocean](docs/images/sand-ocean.png) |
+| ![King Boom Boo](docs/images/boss-king-boom-boo.png) | ![Kart race](docs/images/kart-rouge.png) | ![Chao race](docs/images/race-podium.png) |
 
-You need [Docker](https://www.docker.com/), about 10 GB of free space, and an image of the **US** disc you own (`.gdi`, `.cue`, `.chd`, `.7z` or `.zip`; not `.cdi`).
+## Get it running
 
-```sh
-./build.sh "Sonic Adventure 2 (USA).chd"
-```
+You need a Miyoo Mini Plus with Onion, [Docker](https://www.docker.com/) on your computer, and **your own US disc** as an image file.
 
-Or put the image into the folder `disc/` and run `./build.sh`. It checks the disc, fetches the decompilation and SH4ZAM, takes the game's data off the disc, and compiles. If it stops, run it again: it goes on where it was.
+1. Run `./build.sh "Sonic Adventure 2 (USA).chd"`
+2. Copy everything inside `build/card` to your Miyoo's SD card.
+3. Start it from **Ports**.
 
-Then copy what is in `build/card` onto the root of the Miyoo's card. That folder has your disc's files in it, so keep it to yourself.
+Keep `build/card` to yourself: it has your disc's files in it.
 
-## Play
+## Read more
 
-Start it from **Ports**; Onion's Game Switcher only knows games started there.
+- [Playing](docs/playing.md): buttons, saves, frame rate, smoother edges
+- [Chao World](docs/chao.md): stat panel, Black Market, karate, Chao editor
+- [Screenshots](docs/screenshots.md): stages, bosses, karts, Chao
+- [Building](docs/building.md): disc formats, and what to do if it stops
+- [How it works](docs/how-it-works.md): how a Dreamcast game runs on a Miyoo
+- [Testing](docs/testing.md): running it without a Miyoo
+- [Developer notes](NOTES.md): the full technical log
 
-| Button | |
-|---|---|
-| D-pad | move |
-| A | jump |
-| B | action |
-| X, Y | the console's X and Y |
-| L, R | turn the camera |
-| MENU | keep your place and leave |
-| POWER | keep your place and sleep |
-| SELECT, in a Chao garden | The Black Market (its rings come from cleared stages), Chao karate, and the Chao options: faster skills, no old age, a Chao editor (L and R turn its pages: skills, grades, name, looks and face, animal parts, new eggs). All off at first |
-| SELECT + START, held for a second | leave without keeping your place |
-
-Your saves are in `App/SonicAdventure2/saves`. A place kept with MENU or POWER only loads in the build it was made with; normal saves carry over.
-
-`python3 tools/open_save.py SONIC2___S01 SONIC2___S02` makes a second save file with everything unlocked.
-
-## What works
-
-Menus, all three stories, every one-player stage, bosses, karts and Chao World start and run, at about 25 to 50 pictures a second. Missing: the films (they are skipped), reverb, shadows. The four beginner Chao races and the kindergarten's rooms work; its online board stays closed. Not tried: two-player, a Party Race, the later Chao races.
-
-How it is made, and how to test it: [NOTES.md](NOTES.md).
-
-## Rights
-
-Not connected with SEGA. Sonic Adventure 2 is SEGA's. The decompilation has no license, so its code is not in here; `build.sh` fetches it from its authors. `external/minimp3` is CC0.
-
-## Smoother edges
-
-L + SELECT smooths the 3D: along edges only, softly all over, or not at all, which is the usual. It costs some speed.
-
-## Frame rate
-
-SELECT shows or hides the frame rate, a graph of the last frames (green at 26 or more, yellow, red under 20; the line is 30) and the longest wait for one (in Chao World, SELECT opens the Chao options instead). R + SELECT switches between
-a steady 30 frames a second, which is the usual, and as many as the Miyoo manages, marked F.
+Not connected with SEGA. Nothing of the game itself can be downloaded here, apart from the screenshots. [More on rights](docs/building.md#rights).

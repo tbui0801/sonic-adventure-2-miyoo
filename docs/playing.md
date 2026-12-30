@@ -1,0 +1,62 @@
+# Playing
+
+![Title](images/title.png)
+
+Start the game from **Ports**. Onion's Game Switcher only knows games that were started there.
+
+## Buttons
+
+| Button | What it does |
+|---|---|
+| D-pad | Move |
+| A | Jump |
+| B | Action |
+| X, Y | The Dreamcast's X and Y |
+| L, R | Turn the camera |
+| START | Pause |
+| MENU | Keep your place and leave |
+| POWER | Keep your place and sleep |
+| SELECT | Show or hide the frame rate. In a Chao garden: open the [Chao menu](chao.md) |
+| R + SELECT | Steady 30 frames a second, or as fast as it can |
+| L + SELECT | Smoother edges: off, edges, soft |
+| SELECT + START, held for a second | Leave **without** keeping your place |
+
+## Saves
+
+- Normal saves are in `App/SonicAdventure2/saves` on the card. They carry over when you install a newer build.
+- A place kept with MENU or POWER only opens in the build that made it. Save normally before you update.
+- Want everything unlocked? With a copy of your save on the computer, `python3 tools/open_save.py SONIC2___S01 SONIC2___S02` makes a second save file with every stage open.
+
+## Frame rate
+
+SELECT shows a small graph in the corner. Both of these were taken on a real Mini Plus:
+
+| City Escape | Iron Gate |
+|---|---|
+| ![City Escape with the graph](images/real-city-escape.png) | ![Iron Gate with the graph](images/real-iron-gate.png) |
+
+- The top number is frames a second. The bottom one is the longest wait for a frame, in milliseconds.
+- Green is 26 or more, yellow is in between, red is under 20. The line marks 30.
+- The steady setting aims for an even 30. The fast one, marked **F**, shows as many as it can, but less evenly.
+
+On a real Mini Plus, City Escape ran at 24 to 30, Sand Ocean at 28 to 30, and Iron Gate at 30. The busiest second in City Escape fell to about 18.
+
+## Smoother edges
+
+The 3D is drawn at 320x240 and doubled to fill the screen. L + SELECT softens the steps that leaves. It is off at first, and your choice is remembered.
+
+From left to right: off, soft, edges.
+
+![Sonic, three ways](images/smoothing-sonic.png)
+![Eggman, three ways](images/smoothing-eggman.png)
+
+In the emulator, soft adds about 4% to the drawing work and edges about 7%. The cost on a real Miyoo has not been measured yet.
+
+## What works
+
+| Works | Missing | Not tried yet |
+|---|---|---|
+| Menus, saving, all three stories and their cutscenes | Films (they are skipped) | Two-player |
+| Every one-player stage, boss and kart race starts and runs | Reverb | Party Race and the later Chao races |
+| Chao gardens, kindergarten, the four beginner races | Some shadows | Every stage played to its end |
+| Music, voices and sound effects | The kindergarten's online board | |
