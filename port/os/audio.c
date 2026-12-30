@@ -16,8 +16,11 @@ static uint64_t spent, out_frames;
 static pthread_mutex_t held = PTHREAD_MUTEX_INITIALIZER;
 /* the chip and the streams stand still while a state is written */
 void audio_hold(int on) { if (on) pthread_mutex_lock(&held); else pthread_mutex_unlock(&held); }
+static volatile int quiet;
+void audio_quiet(int on) { quiet = on; }
 static void mix(int16_t *to, int frames)
 {
+    if (quiet) { memset(to, 0, (size_t)frames * 4); return; }
     static float chip[2048][2], all[MOST][2];
     const float *const flat = &all[0][0];
     static uint32_t frac, have; /* of chip, at 44,100 a second */

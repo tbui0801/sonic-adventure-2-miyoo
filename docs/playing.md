@@ -16,10 +16,26 @@ Start the game from **Ports**. Onion's Game Switcher only knows games that were 
 | START | Pause |
 | MENU | Keep your place and leave |
 | POWER | Keep your place and sleep |
-| SELECT | Show or hide the frame rate. In a Chao garden: open the [Chao menu](chao.md) |
+| SELECT | Open the [settings](#settings). In a Chao garden: open the [Chao menu](chao.md) |
 | R + SELECT | Steady 30 frames a second, or as fast as it can |
-| L + SELECT | Smoother edges: off, edges, soft |
+| L + SELECT | Open the settings, in a Chao garden too |
 | SELECT + START, held for a second | Leave **without** keeping your place |
+
+## Settings
+
+The game stands still while they are open, and most changes show at once behind them. Up and down choose, left and right change, B closes. Your choices are remembered.
+
+![The settings](images/settings.png)
+
+| Setting | What it does |
+|---|---|
+| Frame rate | Shows or hides the [graph](#frame-rate) |
+| Smoothing | [Smoother edges](#smoother-edges): off, edges, soft |
+| Pace | A steady 30 frames a second, or as fast as it can |
+| Clock speed | 1200 MHz is normal. Up to 1600 is overclocking: more heat, less battery, and not every Miyoo is stable there. It takes effect when you close the settings |
+| Temperature | The processor's, only to read |
+
+The clock goes back to normal when you leave the game. If a run with a faster clock freezes or crashes, the next start uses the normal one again. It needs Onion's own `cpuclock` tool.
 
 ## Saves
 
@@ -29,7 +45,7 @@ Start the game from **Ports**. Onion's Game Switcher only knows games that were 
 
 ## Frame rate
 
-SELECT shows a small graph in the corner. Both of these were taken on a real Mini Plus:
+The settings can show a small graph in the corner. Both of these were taken on a real Mini Plus:
 
 | City Escape | Iron Gate |
 |---|---|
@@ -43,7 +59,7 @@ On a real Mini Plus, City Escape, Sand Ocean and Iron Gate hold 30 nearly all th
 
 ## Smoother edges
 
-The 3D is drawn at 320x240 and doubled to fill the screen. L + SELECT softens the steps that leaves. It is off at first, and your choice is remembered.
+The 3D is drawn at 320x240 and doubled to fill the screen. Smoothing, in the settings, softens the steps that leaves. It is off at first, and your choice is remembered.
 
 From left to right: off, soft, edges.
 

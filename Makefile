@@ -134,6 +134,7 @@ HOST := linux adx audio pvr state
 $(OUT)/port/os/%.o: port/os/%.c port/os/os.h port/os/sound.h Makefile
 	@mkdir -p $(@D); $(CC) $(filter-out -w -fsingle-precision-constant,$(CF)) -Wall -Wextra -fno-common -c $< -o $@
 	$(if $(filter $*,$(HOST)),arm-linux-gnueabihf-objcopy --rename-section .data=.hostdata --rename-section .bss=.hostbss$(COMMA)alloc $@)
+$(OUT)/port/main.o: port/settings.inc
 $(OUT)/port/%.o: port/%.c port/os/os.h
 	@mkdir -p $(@D); $(CC) $(GAME) -Iport $(image_inc) -c $< -o $@
 # for a test: make SWAP=FILE -W $D/FILE builds build/probe/FILE in the place of $D/FILE; make -W $D/FILE goes back

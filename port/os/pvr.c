@@ -648,6 +648,44 @@ static void doubled(int y, uint32_t *o0, uint32_t *o1)
     }
 }
 
+/* words of five by seven dots, each of size x size of the picture's; only the rows from first to end */
+static void draw_words(uint32_t *to, int wide, const char *say, int left, int top, int size, uint32_t color, int first, int end)
+{
+    static const char names[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789:-<>";
+    static const uint8_t shapes[][7] = {{0x0E, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11}, {0x1E, 0x11, 0x11, 0x1E, 0x11, 0x11, 0x1E}, {0x0E, 0x11, 0x10, 0x10, 0x10, 0x11, 0x0E}, {0x1E, 0x11, 0x11, 0x11, 0x11, 0x11, 0x1E}, {0x1F, 0x10, 0x10, 0x1E, 0x10, 0x10, 0x1F}, {0x1F, 0x10, 0x10, 0x1E, 0x10, 0x10, 0x10}, {0x0E, 0x11, 0x10, 0x17, 0x11, 0x11, 0x0F}, {0x11, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11}, {0x0E, 0x04, 0x04, 0x04, 0x04, 0x04, 0x0E}, {0x07, 0x02, 0x02, 0x02, 0x02, 0x12, 0x0C}, {0x11, 0x12, 0x14, 0x18, 0x14, 0x12, 0x11}, {0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x1F}, {0x11, 0x1B, 0x15, 0x15, 0x11, 0x11, 0x11}, {0x11, 0x19, 0x15, 0x13, 0x11, 0x11, 0x11}, {0x0E, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0E}, {0x1E, 0x11, 0x11, 0x1E, 0x10, 0x10, 0x10}, {0x0E, 0x11, 0x11, 0x11, 0x15, 0x12, 0x0D}, {0x1E, 0x11, 0x11, 0x1E, 0x14, 0x12, 0x11}, {0x0F, 0x10, 0x10, 0x0E, 0x01, 0x01, 0x1E}, {0x1F, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04}, {0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0E}, {0x11, 0x11, 0x11, 0x11, 0x11, 0x0A, 0x04}, {0x11, 0x11, 0x11, 0x15, 0x15, 0x1B, 0x11}, {0x11, 0x11, 0x0A, 0x04, 0x0A, 0x11, 0x11}, {0x11, 0x11, 0x0A, 0x04, 0x04, 0x04, 0x04}, {0x1F, 0x01, 0x02, 0x04, 0x08, 0x10, 0x1F}, {0x0E, 0x11, 0x13, 0x15, 0x19, 0x11, 0x0E}, {0x04, 0x0C, 0x04, 0x04, 0x04, 0x04, 0x0E}, {0x0E, 0x11, 0x01, 0x06, 0x08, 0x10, 0x1F}, {0x1E, 0x01, 0x01, 0x0E, 0x01, 0x01, 0x1E}, {0x02, 0x06, 0x0A, 0x12, 0x1F, 0x02, 0x02}, {0x1F, 0x10, 0x1E, 0x01, 0x01, 0x11, 0x0E}, {0x06, 0x08, 0x10, 0x1E, 0x11, 0x11, 0x0E}, {0x1F, 0x01, 0x02, 0x04, 0x08, 0x08, 0x08}, {0x0E, 0x11, 0x11, 0x0E, 0x11, 0x11, 0x0E}, {0x0E, 0x11, 0x11, 0x0F, 0x01, 0x02, 0x0C}, {0x00, 0x04, 0x00, 0x00, 0x04, 0x00, 0x00}, {0x00, 0x00, 0x00, 0x1F, 0x00, 0x00, 0x00}, {0x02, 0x04, 0x08, 0x10, 0x08, 0x04, 0x02}, {0x08, 0x04, 0x02, 0x01, 0x02, 0x04, 0x08}};
+    int x, y;
+    for (; *say; say++, left += 6 * size) {
+        const char *const at = strchr(names, *say);
+        if (!at) continue;
+        for (y = 0; y < 7 * size; y++) if (y + top >= first && y + top < end) for (x = 0; x < 5 * size; x++) if (shapes[at - names][y / size] >> (4 - x / size) & 1) to[(y + top) * wide + left + x] = color;
+    }
+}
+/* the settings, on the picture at its full size, over all else */
+static struct { int rows, at; char label[6][20], value[6][20]; } panel;
+#define PANEL_X 90
+#define PANEL_Y 190
+#define ROW_H 32
+static void draw_panel(uint32_t *to, int first, int end)
+{
+    const int high = (panel.rows + 2) * ROW_H + 16;
+    int x, y, i;
+    if (!panel.rows) return;
+    for (y = PANEL_Y > first ? PANEL_Y : first; y < end && y < PANEL_Y + high; y++) {
+        const int edge = y < PANEL_Y + 2 || y >= PANEL_Y + high - 2, chosen = y >= PANEL_Y + 8 + (panel.at + 1) * ROW_H && y < PANEL_Y + 8 + (panel.at + 2) * ROW_H;
+        uint32_t *const row = to + y * FINE_W;
+        for (x = PANEL_X; x < FINE_W - PANEL_X; x++) row[x] = edge || x < PANEL_X + 2 || x >= FINE_W - PANEL_X - 2 ? 0x5090ff : chosen ? 0x2050b0 : (row[x] >> 3 & 0x1f1f1f) + 0x000818;
+    }
+    draw_words(to, FINE_W, "SETTINGS", PANEL_X + 18, PANEL_Y + 17, 2, 0xffd040, first, end);
+    for (i = 0; i < panel.rows; i++) {
+        const int top = PANEL_Y + 17 + (i + 1) * ROW_H;
+        const uint32_t color = i == panel.rows - 1 ? 0xa0a8b8 : 0xffffff;
+        draw_words(to, FINE_W, panel.label[i], PANEL_X + 18, top, 2, color, first, end);
+        draw_words(to, FINE_W, panel.value[i], FINE_W - PANEL_X - 16 - 12 * (int)strlen(panel.value[i]), top, 2, color, first, end);
+    }
+    draw_words(to, FINE_W, "< > CHANGE", PANEL_X + 18, PANEL_Y + 17 + (panel.rows + 1) * ROW_H, 2, 0x80b0ff, first, end);
+    draw_words(to, FINE_W, "B: CLOSE", FINE_W - PANEL_X - 16 - 12 * 8, PANEL_Y + 17 + (panel.rows + 1) * ROW_H, 2, 0x80b0ff, first, end);
+}
+
 /* the band's picture at twice the size, with the flat things over it */
 static void draw_fine(int n)
 {
@@ -690,6 +728,7 @@ static void draw_fine(int n)
         if (drawn->fine_from >= 0 && drawn->fine[i].v[0].z >= before && s->t && fine_plain(drawn->fine[i].v, &c, s, top, bottom)) continue;
         (s->t ? fine_blend : fine_color)(drawn->fine[i].v, &c, f, s, top, bottom);
     }
+    draw_panel(c.pixels, first * 2, end * 2);
     os_show_rows(c.pixels, FINE_W, FINE_H, first * 2, end * 2);
     if (shot) memcpy(shot + first * 2 * FINE_W, room, (size_t)FINE_W * BAND * 2 * 4);
 }
@@ -714,11 +753,11 @@ static void draw_letters(const char *say, int left, int top, int first, int end)
 /* a word at the top for a moment, when a button changed something */
 static void draw_said(int first, int end)
 {
-    const int n = (int)strlen(drawn->said), left = (W - n * 8) / 2;
+    const int n = (int)strlen(drawn->said), left = (W - n * 6) / 2;
     int x, y;
     if (!n) return;
-    for (y = 4 > first ? 4 : first; y < end && y < 20; y++) for (x = left - 4; x < left + n * 8 + 2; x++) picture[y * W + x] = picture[y * W + x] >> 2 & 0x3f3f3f;
-    draw_letters(drawn->said, left, 7, first, end);
+    for (y = 4 > first ? 4 : first; y < end && y < 20; y++) for (x = left - 4; x < left + n * 6 + 3; x++) picture[y * W + x] = picture[y * W + x] >> 2 & 0x3f3f3f;
+    draw_words(picture, W, drawn->said, left, 9, 1, 0xffffff, first, end);
 }
 static void draw_note(int first, int end)
 {
@@ -750,7 +789,7 @@ extern __typeof(os_page_busy) os_page_busy __attribute__((weak));
 static void show_band(int n)
 {
     if (separate && os_page_wait) os_page_wait();
-    if (drawn->fine_in[n] || shot || smooth) draw_fine(n);
+    if (drawn->fine_in[n] || shot || smooth || panel.rows) draw_fine(n);
     else os_show_rows(picture, W, H, n * BAND, n * BAND + BAND);
 }
 static void draw_band(int n)
@@ -1189,6 +1228,39 @@ void pvr_finish(void)
 }
 void pvr_counts(uint32_t *unpacked, uint32_t *bytes, uint32_t *differ) { *unpacked = decoded; *bytes = texture_bytes; *differ = uneven; decoded = uneven = 0; }
 
+static void round_begin(void)
+{
+    int i;
+    os_show_start(W, H);
+    under_way = 1;
+    smooth = smoothing;
+    separate = smooth || (os_page_busy && os_page_busy());
+    ended = 0;
+    for (i = 0; i < BANDS; i++) atomic_store(&band_ready[i], 0);
+    atomic_store(&bands_done, 0);
+    atomic_store(&next_band, 0);
+    pthread_mutex_lock(&lock);
+    round_now++;
+    pthread_cond_signal(&begin);
+    pthread_mutex_unlock(&lock);
+}
+/* for the settings: what the lists held is still there while the game stands still */
+static int any;
+int pvr_again(const struct pvr_panel *p)
+{
+    int i;
+    if (!any || !p) return any;
+    pvr_finish();
+    panel.rows = p->rows; panel.at = p->at;
+    for (i = 0; i < p->rows; i++) { snprintf(panel.label[i], sizeof panel.label[i], "%s", p->label[i]); snprintf(panel.value[i], sizeof panel.value[i], "%s", p->value[i]); }
+    memcpy(drawn->note, note, sizeof note);
+    memcpy(drawn->graph, graph, sizeof graph);
+    if (!counting) drawn->note[0][0] = 0;
+    drawn->said[0] = 0;
+    round_begin();
+    return 1;
+}
+
 /* The lists are read here and now, textures too, so the game may go on writing to both. The other core begins with the drawing;
  * pvr_finish, or the next picture, ends it */
 void pvr_draw(const struct pvr_frame *f)
@@ -1242,17 +1314,7 @@ void pvr_draw(const struct pvr_frame *f)
     memcpy(built->said, said, sizeof said);
     pvr_finish(); /* the one before */
     bury();
+    any = 1;
     { struct scene *const s = built; built = drawn; drawn = s; }
-    os_show_start(W, H);
-    under_way = 1;
-    smooth = smoothing;
-    separate = smooth || (os_page_busy && os_page_busy());
-    ended = 0;
-    for (i = 0; i < BANDS; i++) atomic_store(&band_ready[i], 0);
-    atomic_store(&bands_done, 0);
-    atomic_store(&next_band, 0);
-    pthread_mutex_lock(&lock);
-    round_now++;
-    pthread_cond_signal(&begin);
-    pthread_mutex_unlock(&lock);
+    round_begin();
 }

@@ -366,6 +366,7 @@ static unsigned cross(unsigned now)
 
 /* for a menu of our own over the game: what is held, and whether the game is to see none of it */
 unsigned port_buttons, port_pad_taken;
+unsigned port_held(void) { return os_buttons() | keys_written(); }
 void port_speed_buttons(unsigned held, int taken);
 void pdExecPeripheralServer(void)
 {

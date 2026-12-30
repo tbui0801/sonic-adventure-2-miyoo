@@ -33,6 +33,10 @@ void os_profile_again(void);
  * for the sleep that comes (POWER), end now (SIGTERM) */
 enum { ASK_LEAVE = 1, ASK_SWITCH = 2, ASK_SLEEP = 4, ASK_END = 8 };
 int os_asked(void);
+int os_clock(int mhz); /* the processor's, by Onion's own tool; put back when the program ends. 0: only whether it can. 0 where it cannot */
+int os_heat(void); /* in degrees C; 0 unknown */
+void audio_quiet(int on); /* the sound stands still, and nothing is heard */
+unsigned port_held(void); /* hardware.c: the buttons, the tests' too */
 void os_switcher(void); /* the picture for the Game Switcher, and its turn next */
 /* state.c: the whole game to a file and back; lists: the bytes in use of each */
 int os_state_save(const uint32_t lists[LISTS]);
@@ -89,7 +93,10 @@ void pvr_draw(const struct pvr_frame *frame); /* begins it */
 int pvr_help(void);
 void pvr_finish(void); /* ends and shows it */
 void pvr_smooth(int how); /* the 3D at twice the size: 0 plain, 1 soft, 2 along edges */
-void pvr_say(const char *what); /* for two seconds; capitals of FPSMEDGOTHIN */
+void pvr_say(const char *what); /* for two seconds; capitals, digits */
+/* the settings over the picture; the chosen row, the last one only to be read */
+struct pvr_panel { int rows, at; const char *label[6], *value[6]; };
+int pvr_again(const struct pvr_panel *panel); /* the last picture once more; NULL: only whether there is one */
 void pvr_counter(int on); /* the picture rate on the screen: 0 no, 1 yes, 2 with an F */
 void pvr_counts(uint32_t *unpacked, uint32_t *bytes, uint32_t *differ);
 void pvr_texture_written(uint32_t offset, uint32_t bytes);

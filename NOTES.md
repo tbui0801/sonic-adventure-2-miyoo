@@ -104,6 +104,9 @@ qemu's milliseconds say little: vector instructions are slow there. On the devic
 - A Chao in a jewel is drawn with `chao_env_texlist` (10 textures) bound, and `chao_bind_palette` then took a hero shape's textures 38 to 52 of it: memory past its end, and a
   crash for a Hero Run on the Miyoo (Dec 30). The Makefile's `palette.c` patch sets palettes only with `chao_body_texlist` bound. The game never takes a jewel off, so
   `CHAO_SHAPE_JEWEL` outlived it in our editor: `rebuild` clears it. Test: `SA2_STAGE=90 SA2_CHAO_TEST=. SA2_CHAO_FORMS=1` (pictures each) goes through all 513 looks.
+- Settings (`port/settings.inc`): the main loop stands in `settings_menu`, `pvr_again` draws the last scene anew with the panel over it, sound and game clock held. The Chao menu may
+  take SELECT first, a step later, so `menu_asked` counts down. Clock: `cpuclock` by `vfork`, put back in `os_exit` (crashes too; not after a SIGKILL). `.speed` has `trying` set
+  while a faster clock runs; still set at the start, it means the last run froze, and the usual clock returns. `SA2_CLOCK_TOOL` for tests. Linux still says 1200 above that: the log's `same work took` tells the truth.
 - Anything of ours that draws must set its blending first: the jump ball leaves "add light" behind (the Chao panel turned white).
 
 ## Chao races and kindergarten (Dec 29)

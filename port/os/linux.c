@@ -101,8 +101,63 @@ static void write_profile(void)
     fputc('\n', stderr);
 }
 
+/* ---- the clock ---- */
+/* cpuclock writes to the chip itself, as Linux here knows of nothing above 1200 MHz. Called where a crash is told of too: nothing but system calls */
+#include <sys/wait.h>
+static volatile int clock_mhz;
+static const char *clock_tool(void) { const char *const t = getenv("SA2_CLOCK_TOOL"); return t ? t : "/mnt/SDCARD/.tmp_update/bin/cpuclock"; }
+static int clock_run(int mhz)
+{
+    static char number[8];
+    static char *const with[] = {"LD_LIBRARY_PATH=/lib:/mnt/SDCARD/miyoo/lib:/customer/lib", NULL};
+    char *const args[] = {"cpuclock", number, NULL};
+    int state = -1;
+    pid_t child;
+    number[0] = (char)('0' + mhz / 1000 % 10); number[1] = (char)('0' + mhz / 100 % 10); number[2] = (char)('0' + mhz / 10 % 10); number[3] = (char)('0' + mhz % 10); number[4] = 0;
+    child = vfork();
+    if (child == 0) { execve(clock_tool(), args, with); _exit(127); }
+    if (child < 0 || waitpid(child, &state, 0) != child) return 0;
+    return WIFEXITED(state) && WEXITSTATUS(state) != 127;
+}
+/* how fast it truly is: a row of steps that each wait for the one before; the least of five, as others work too */
+static unsigned clock_steps_us(void)
+{
+    unsigned best = ~0u, i;
+    for (i = 0; i < 5; i++) {
+        uint32_t n = 300000, a = 1;
+        const uint64_t from = os_us();
+        __asm__ volatile("1: add %1, %1, %1\n add %1, %1, %1\n add %1, %1, %1\n add %1, %1, %1\n add %1, %1, %1\n add %1, %1, %1\n add %1, %1, %1\n add %1, %1, %1\n subs %0, %0, #1\n bne 1b" : "+r"(n), "+r"(a) : : "cc");
+        const unsigned took = (unsigned)(os_us() - from);
+        if (took < best) best = took;
+    }
+    return best;
+}
+int os_clock(int mhz)
+{
+    unsigned before, after;
+    if (access(clock_tool(), X_OK)) return 0;
+    if (!mhz) return 1;
+    before = clock_steps_us();
+    if (!clock_run(mhz)) { os_log("clock: the tool failed"); return 0; }
+    clock_mhz = mhz;
+    after = clock_steps_us();
+    os_log("clock: %d MHz asked; the same work took %u us before, %u after; %d C", mhz, before, after, os_heat());
+    return 1;
+}
+int os_heat(void)
+{
+    char text[40];
+    const int f = open("/sys/devices/virtual/mstar/msys/TEMP_R", O_RDONLY | O_CLOEXEC);
+    const ssize_t n = f < 0 ? 0 : read(f, text, sizeof text - 1);
+    if (f >= 0) close(f);
+    if (n <= 0) return 0;
+    text[n] = 0;
+    return atoi(text + strcspn(text, "0123456789"));
+}
+
 void os_exit(int code)
 {
+    if (clock_mhz > 1200) { clock_mhz = 0; clock_run(1200); }
     write_profile();
     fflush(NULL);
     _exit(code);
