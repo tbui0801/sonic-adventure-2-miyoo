@@ -102,3 +102,10 @@ qemu's milliseconds say little: vector instructions are slow there. On the devic
 - Taking a `panel_patch` out of the Makefile leaves its compiled file behind, and it stays in the build: move that file in `build/arm` aside.
 - The menu's pages are the table `pages` in `chao_options.inc`; rows are THINGS. Animal parts offer only what the kind has for a child or an adult (three kinds have none), and do not count as animals the Chao was given. "Grow up" sets the evolution to its threshold; the cocoon comes once the Chao rests. New eggs carry the color or jewel in both genes, so their young may inherit it; every egg looks the same until it hatches.
 - Test letter `=` keeps the test's Chao before the camera; `chao hatched` in the log gives a newborn's color and jewel.
+
+## Black Market and Chao karate (Dec 30)
+- The Dreamcast has neither; both are ours, as pages of the SELECT menu: `port/chao_market.inc`, `port/chao_karate.inc`. No file of a later version is in them; prices, prizes and rules are our own.
+- `saves/.chao` is now `struct chao_file` (16 bytes; the old 4 are still read). `port_bank_rings` (hardware.c), called by `save_record_stage`, adds a cleared stage's rings and changes the stock, which is drawn from the count `stock`.
+- A fight: the opponent is a Chao without a place in the save, removed afterwards. Both have CHAO_RUNS_BEHAVIOR and CHAO_COLLIDES off and are placed each step; a camera mode of our own is pushed for it. It is held before the player, wherever that is (also in the pool).
+- The player's way ahead is (cos, -sin) of ang.y + 0x4000 in the gardens.
+- For tests: SA2_RINGS=N, SA2_CLEAR=STEP (wins the stage with 123 rings), and SA2_CHAO_TEST beginning with 2 to get to another garden (SA2_CHAO_AREA) with the Chao.

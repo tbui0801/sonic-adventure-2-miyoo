@@ -27,6 +27,15 @@
 #include "chao/parts.h"
 #include "chao/parts_art.h"
 #include "chao/tuning.h"
+#include "camera/camera.h"
+#include "camera/stack.h"
+#include "chao/behavior.h"
+#include "chao/idle.h"
+#include "chao/motion.h"
+#include "chao/seed.h"
+#include "chao/sound.h"
+#include "sound/sound.h"
+#include "chao_file.h"
 #include "system/task.h"
 #include "system/texture.h"
 
@@ -247,6 +256,7 @@ static void letter(Float x, Float y, Uint8 code, Uint32 color)
 }
 #define YELLOW 0xffffff00
 static void options_draw(void);
+static int fight_on(void); /* draws it, if there is one */
 static int menu;
 static void panel_draw(struct task *task)
 {
@@ -256,6 +266,7 @@ static void panel_draw(struct task *task)
     int i, k, n;
     (void)task;
     if (menu) { options_draw(); return; }
+    if (fight_on()) return;
     if (!alpha || !who || chao_current_area() == CHAO_AREA_KINDERGARTEN) return; /* its rooms' menus are there */
     /* what was drawn before may have left its own: the ball Sonic jumps in adds light, and the panel came out white */
     njColorBlendingMode(NJD_SOURCE_COLOR, NJD_COLOR_BLENDING_SRCALPHA);
@@ -307,6 +318,7 @@ static void panel_draw(struct task *task)
 
 /* ---- the options */
 #include "chao_options.inc"
+static int fight_on(void) { if (fight) fight_draw(); return fight; }
 
 /* ---- each step */
 static void test(void);

@@ -143,6 +143,10 @@ int main(void)
                    w->ang.x & 0xffff, w->ang.y & 0xffff, w->ang.z & 0xffff, r->spd.x, r->spd.y, r->spd.z, r->accel.x, r->accel.y, r->accel.z, r->consts.gravity, r->ground_normal.x, r->ground_normal.y, r->ground_normal.z,
                    w->flags & 0xffff, (unsigned)r->ground_flags, r->stick_lock, w->mode);
         }
+        if (os_env("SA2_CLEAR") && steps > (unsigned)atoi(os_env("SA2_CLEAR")) && !game_state.cleared && player_work[0]) { /* for tests: the stage is won, with 123 rings */
+            static int once;
+            if (!once++) { game_state.rings[0] = 123; stage_clear(0); }
+        }
         if (os_env("SA2_PEEK")) { /* for tests: tell when a word of the memory changes */
             static uint32_t was;
             const uint32_t is = *(const uint32_t *)strtoul(os_env("SA2_PEEK"), NULL, 16);

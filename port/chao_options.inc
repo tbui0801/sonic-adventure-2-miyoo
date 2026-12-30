@@ -5,25 +5,31 @@ extern int os_card_read(const char *name, void *to, int at, int bytes);
 extern int os_card_write(const char *name, const void *from, int bytes);
 enum { UP = 1, DOWN = 2, LEFT = 4, RIGHT = 8, DO = 16, BACK = 32, LOOK = 64, BEFORE = 256 | 1024, AFTER = 512 | 2048, SELECT = 4096 };
 
-static struct { Uint8 mark, faster, ageless, editor; } options;
+static struct chao_file options;
 static const Uint8 times[4] = { 1, 2, 5, 10 };
 int chao_panel_growth(int points) { return points > 0 ? points * times[options.faster & 3] : points; }
 int chao_panel_ageless(void) { return options.ageless; }
 static void options_read(void)
 {
-    if (!os_card_read(".chao", &options, 0, sizeof options) || options.mark != 'C') memset(&options, 0, sizeof options);
+    memset(&options, 0, sizeof options);
+    if (!os_card_read(".chao", &options, 0, sizeof options)) { memset(&options, 0, sizeof options); os_card_read(".chao", &options, 0, 4); }
+    if (options.mark != 'C') memset(&options, 0, sizeof options);
     options.mark = 'C'; options.faster &= 3;
+    if (options.rings < 0 || options.rings > CHAO_RINGS_MOST) options.rings = 0;
+    if (os_env("SA2_RINGS")) options.rings = atoi(os_env("SA2_RINGS")); /* for tests */
 }
 
-enum { FASTER, AGELESS, EDITOR, WHOSE, LEVELS, HAPPY = LEVELS + SHOWN, GROW, SHAPE, COLOR, JEWEL, HAT, MEDAL, PART_ALL, PARTS, EGG_COLOR = PARTS + CHAO_PART_SLOTS, EGG_JEWEL, EGG_LAY, THINGS };
+enum { FASTER, AGELESS, EDITOR, WHOSE, LEVELS, HAPPY = LEVELS + SHOWN, GROW, SHAPE, COLOR, JEWEL, HAT, MEDAL, PART_ALL, PARTS, EGG_COLOR = PARTS + CHAO_PART_SLOTS, EGG_JEWEL, EGG_LAY, RINGS, SHOP, RANK = SHOP + 7, PRIZE, START_FIGHT, THINGS };
 static const struct { const char *name; Uint8 n, rows[10]; } pages[] = {
     { "Chao options", 3, { FASTER, AGELESS, EDITOR } },
+    { "Black Market", 8, { RINGS, SHOP, SHOP + 1, SHOP + 2, SHOP + 3, SHOP + 4, SHOP + 5, SHOP + 6 } },
+    { "Chao Karate", 4, { WHOSE, RANK, PRIZE, START_FIGHT } },
     { "Skills", 8, { WHOSE, LEVELS, LEVELS + 1, LEVELS + 2, LEVELS + 3, LEVELS + 4, HAPPY, GROW } },
     { "Looks", 6, { WHOSE, SHAPE, COLOR, JEWEL, HAT, MEDAL } },
     { "Animal parts", 10, { WHOSE, PART_ALL, PARTS, PARTS + 1, PARTS + 2, PARTS + 3, PARTS + 4, PARTS + 5, PARTS + 6, PARTS + 7 } },
     { "New egg", 3, { EGG_COLOR, EGG_JEWEL, EGG_LAY } },
 };
-enum { PAGES = sizeof pages / sizeof *pages, EGG_PAGE = PAGES - 1 };
+enum { PAGES = sizeof pages / sizeof *pages, MARKET_PAGE = 1, KARATE_PAGE, EDITOR_PAGES, EGG_PAGE = PAGES - 1 };
 static const Uint8 shapes[] = { CHAO_CHILD, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22 };
 /* as body_palette of the game's model.c has them, not the later versions' */
 static const char *const colors[] = { "Normal", "Dark gray", "Gray", "White", "Lavender", "Mint", "Rose", "Red", "Blue", "Green", "Magenta", "Gold", "Sky blue" };
@@ -86,6 +92,10 @@ static void set_level(struct chao_parameters *p, int i, int level)
     p->stats[skill_of[i]] = (Uint16)(level * 50); /* what the races go by */
     if (p->best_stats[skill_of[i]] < p->stats[skill_of[i]]) p->best_stats[skill_of[i]] = p->stats[skill_of[i]];
 }
+static void text(Float x, Float y, const char *s, Uint32 color);
+static const char *number(int value);
+#include "chao_market.inc"
+#include "chao_karate.inc"
 static int has_part(const struct chao_parameters *p, int kind, int slot)
 {
     return kind == CHAO_NO_PART || (p->type == CHAO_CHILD ? chao_child_has_animal_part(kind, slot) : chao_adult_has_animal_part(kind, slot));
@@ -93,19 +103,8 @@ static int has_part(const struct chao_parameters *p, int kind, int slot)
 static int next_kind(int kind, int by) { return turned(kind + 1, by, ANIMAL_KINDS + 1) - 1; } /* CHAO_NO_PART is one of them */
 static void lay_egg(void)
 {
-    struct chao_gene gene;
-    struct chao_save *slot = garden_unused_chao();
-    struct task *egg;
-    NJS_POINT3 at = player_work[0]->pos;
-    laid = -1;
-    if (!slot || garden_object_count(GARDEN_OBJECT_CHAO) + garden_object_count(GARDEN_OBJECT_EGG) >= (int)garden_object_capacities[GARDEN_OBJECT_CHAO]) return;
-    chao_new_gene(&gene);
-    gene.color[0] = gene.color[1] = (Uint8)egg_color;
-    gene.texture[0] = gene.texture[1] = (Uint8)egg_jewel;
-    at.x += njCos(player_work[0]->ang.y) * 9.0F; at.z -= njSin(player_work[0]->ang.y) * 9.0F; at.y += 2.0F;
-    egg = chao_create_egg(&gene, &at, EGG_LAID, slot);
-    if (egg) laid = 1;
-    os_log("chao egg: color %d jewel %d, %s", egg_color, egg_jewel, egg ? "laid" : "not laid");
+    laid = make_egg(egg_color, egg_jewel) ? 1 : -1;
+    os_log("chao egg: color %d jewel %d, %s", egg_color, egg_jewel, laid > 0 ? "laid" : "not laid");
 }
 static void change(int what, int by, int press)
 {
@@ -118,7 +117,9 @@ static void change(int what, int by, int press)
     case EGG_COLOR: egg_color = turned(egg_color, by, COLORS); egg_jewel = laid = 0; return;
     case EGG_JEWEL: egg_jewel = turned(egg_jewel, by, JEWELS); egg_color = laid = 0; return;
     case EGG_LAY: if (press) lay_egg(); return;
+    case RANK: rank = turned(rank, by, options.beaten < RANKS ? options.beaten + 1 : RANKS); return;
     }
+    if (what >= SHOP && what < SHOP + SHELVES) { if (press && port_buttons & DO) buy(what - SHOP); return; }
     if (!p) return;
     if (what >= LEVELS && what < HAPPY) {
         struct skill s;
@@ -159,12 +160,16 @@ static void change(int what, int by, int press)
     chao_change_form(edited, p->type); /* a body built anew: the game itself never takes a color away.
      * (Its shiny Chao are not offered: the Dreamcast's never make the shine, and drawing one reads junk; making it hangs on some shapes) */
 }
-/* without a Chao in the garden there is only the egg to make */
+static int has_page(int n)
+{
+    if (n == 0 || n == MARKET_PAGE) return 1;
+    if (n == KARATE_PAGE) return edited != NULL;
+    return options.editor && (edited || n == EGG_PAGE);
+}
 static void turn_page(int by)
 {
-    if (!options.editor) { page = 0; return; }
-    do page = turned(page, by, PAGES); while (!edited && page != 0 && page != EGG_PAGE);
-    row = 0; laid = 0;
+    do page = turned(page, by, PAGES); while (!has_page(page));
+    row = page == MARKET_PAGE; laid = 0; short_of = -1;
 }
 
 static void options_step(void)
@@ -174,6 +179,7 @@ static void options_step(void)
     static int alone;
     were = now;
     if (closing) { if (!now) { closing = 0; port_pad_taken = 0; } return; } /* the game must not see the button that closed it */
+    if (fight) { fight_step(press); if (!fight) { menu = 0; closing = 1; } return; }
     if (!menu) {
         if (press & SELECT) alone = now == SELECT;
         else if (now & ~SELECT) alone = 0;
@@ -181,18 +187,20 @@ static void options_step(void)
         alone = 0;
         if (area < CHAO_AREA_NEUTRAL || area > CHAO_AREA_DARK || !player_work[0] || !pad_is_enabled()) return;
         menu = 1; page = row = laid = 0; all_kind = CHAO_NO_PART; held_for = 0; port_pad_taken = 1;
-        edited = nearest();
+        edited = nearest(); stock_shelves();
+        if (rank > options.beaten || rank >= RANKS) rank = 0;
         return;
     }
     if (!edited || !still_there(edited)) edited = nearest();
-    if (!edited && page != EGG_PAGE) page = 0;
+    if (!has_page(page)) page = row = 0;
     if (press & (BACK | SELECT)) {
         menu = 0; closing = 1;
-        if (!os_card_write(".chao", &options, sizeof options)) os_log("the Chao options are not kept");
+        options_write();
         return;
     }
     if (press) held_for = 0;
     else if (now & (UP | DOWN | LEFT | RIGHT)) held_for++;
+    if (press & DO && pages[page].rows[row] == START_FIGHT) { if (fight_start()) menu = 0; return; }
     if (press & BEFORE) turn_page(-1);
     else if (press & AFTER) turn_page(1);
     else if (press & (UP | DOWN | LEFT | RIGHT | DO) || (held_for > 24 && held_for % 5 == 0)) {
@@ -203,7 +211,7 @@ static void options_step(void)
     }
     if (row >= pages[page].n) row = pages[page].n - 1;
 }
-static void options_gone(void) { menu = closing = 0; edited = NULL; port_pad_taken = 0; }
+static void options_gone(void) { if (fight) { fight = 0; camera_remove_mode(0, camera_top(0)); } menu = closing = 0; edited = NULL; port_pad_taken = 0; }
 
 static void text(Float x, Float y, const char *s, Uint32 color)
 {
@@ -232,7 +240,7 @@ static const char *shape_name(int type)
 static void options_draw(void)
 {
     static const char *const label[THINGS] = { "Faster skills", "No old age", "Chao editor", "Chao", "Swim", "Fly", "Run", "Power", "Stamina", "Happiness", "Grow up",
-        "Shape", "Color", "Jewel", "Hat", "Medal", "All of", "Arms", "Ears", "Forehead", "Horns", "Legs", "Tail", "Wings", "Face", "Color", "Jewel", "Lay the egg" };
+        "Shape", "Color", "Jewel", "Hat", "Medal", "All of", "Arms", "Ears", "Forehead", "Horns", "Legs", "Tail", "Wings", "Face", "Color", "Jewel", "Lay the egg", "Your rings", "", "", "", "", "", "", "", "Opponent", "Prize", "Fight" };
     static const char *const often[4] = { "Off", "x2", "x5", "x10" };
     const int n = pages[page].n, before = alpha;
     const Float tall = 90 + n * 26;
@@ -245,7 +253,9 @@ static void options_draw(void)
     depth = 2.0F; box(0, 0, 440, tall, 0xff20c8c8);
     depth = 2.1F; box(3, 3, 434, tall - 6, 0xf0103048);
     depth = 2.2F; text(18, 14, pages[page].name, 0xff50f8ff);
-    if (options.editor) { text(326, 14, number(page + 1), 0xff90b8c8); text(358, 14, "of", 0xff90b8c8); text(406, 14, number(PAGES), 0xff90b8c8); }
+    { int k, at = 0, all = 0;
+        for (k = 0; k < PAGES; k++) if (has_page(k)) { all++; if (k <= page) at++; }
+        text(326, 14, number(at), 0xff90b8c8); text(358, 14, "of", 0xff90b8c8); text(406, 14, number(all), 0xff90b8c8); }
     for (i = 0; i < n; i++) {
         const struct chao_parameters *p = edited ? of(edited) : NULL;
         const int what = pages[page].rows[i];
@@ -273,13 +283,18 @@ static void options_draw(void)
         case EGG_COLOR: value = colors[egg_color]; break;
         case EGG_JEWEL: value = jewels[egg_jewel]; break;
         case EGG_LAY: value = laid > 0 ? "Done" : laid ? "No room" : "Press A"; break;
+        case RINGS: value = number(options.rings); break;
+        case RANK: value = ranks[rank].name; break;
+        case PRIZE: value = number(ranks[rank].prize * 10); break;
+        case START_FIGHT: value = "Press A"; break;
         default:
-            if (what >= PARTS) { const int kind = p->animal_parts[what - PARTS]; value = kind < 0 || kind >= ANIMAL_KINDS ? "None" : animals[kind]; }
+            if (what >= SHOP) value = price(what - SHOP);
+            else if (what >= PARTS) { const int kind = p->animal_parts[what - PARTS]; value = kind < 0 || kind >= ANIMAL_KINDS ? "None" : animals[kind]; }
             else { struct skill k; get(of(edited), what - LEVELS, &k); value = number(k.level); }
         }
-        text(20, y, label[what], i == row ? YELLOW : 0xffffffff);
-        text(238, y, value, i == row ? YELLOW : 0xffffffff);
+        text(20, y, what >= SHOP && what < SHOP + SHELVES ? thing_name(&shelf[what - SHOP]) : label[what], i == row ? YELLOW : 0xffffffff);
+        text(page == MARKET_PAGE ? 282 : 238, y, value, i == row ? YELLOW : 0xffffffff);
     }
-    depth = 2.2F; text(18, tall - 32, options.editor ? "L R Page  B Close  X Look" : "B Close  Hold X to look", 0xff90b8c8);
+    depth = 2.2F; text(18, tall - 32, "L R Page  B Close  X Look", 0xff90b8c8);
     alpha = before;
 }

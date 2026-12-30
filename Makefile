@@ -64,6 +64,10 @@ $(OUT)/main/src/system/loader.o: $D/src/system/loader.c Makefile include/machine
 $(OUT)/main/src/system/relocate.o: $D/src/system/relocate.c Makefile
 	@mkdir -p build/patched $(@D); sed 's/if (key != NULL) {/if ((Uint32)key >= MEMORY_FIRST) {/' $< > build/patched/relocate.c; grep -q '(Uint32)key >= MEMORY_FIRST' build/patched/relocate.c
 	$(CC) $(GAME) -iquote $D/src/system $(call gen_inc,1st_read,src/system/relocate.c) $(image_inc) -c build/patched/relocate.c -o $@
+# the rings of a cleared stage are banked: port_bank_rings
+$(OUT)/main/src/save/save.o: $D/src/save/save.c Makefile
+	@mkdir -p build/patched $(@D); sed 's/^    if (game_state.rings\[0\] > stage->records\[game_state.mission\]\[0\].rings) {/    { extern void port_bank_rings(int rings); port_bank_rings(game_state.rings[0]); }\n&/' $< > build/patched/save.c; test $$(grep -c port_bank_rings build/patched/save.c) = 1
+	$(CC) $(GAME) -iquote $D/src/save $(call gen_inc,1st_read,src/save/save.c) $(image_inc) -c build/patched/save.c -o $@
 # steps by the clock: port_steps
 $(OUT)/main/src/stage/stage.o: $D/src/stage/stage.c Makefile
 	@mkdir -p build/patched $(@D); sed 's/^    if (frame_step_count >= FRAME_STEPS + 1) {/    { extern int port_steps(void); frame_step_count = port_steps(); }\n&/' $< > build/patched/stage.c; test $$(grep -c port_steps build/patched/stage.c) = 1
@@ -99,7 +103,7 @@ $(eval $(call panel_patch,life,'s/^        value = previous = parameters->stats\
 $(eval $(call panel_patch,actor,'s/^    mover->floor_calls = base->tick;/&\n    chao_panel_colors();/',2))
 # the panel has the held Chao's name; the later versions show no balloon
 $(eval $(call panel_patch,held,'s/^            garden_create_name_label(chao);/            chao_panel_show(chao);/',1))
-$(OUT)/chao/chao_panel.o: port/chao_panel.c port/chao_options.inc port/chao_panel.h port/chao_panel_art.inc
+$(OUT)/chao/chao_panel.o: port/chao_panel.c port/chao_options.inc port/chao_market.inc port/chao_karate.inc port/chao_file.h port/chao_panel.h port/chao_panel_art.inc
 	@mkdir -p $(@D); $(CC) $(GAME) -include port/chao_panel.h -Iport $(image_inc) -c $< -o $@
 # its wait for the beam: os_wait_blank
 $(OUT)/sdk/sdk/ninja/njSystem.o: $D/sdk/ninja/njSystem.c Makefile

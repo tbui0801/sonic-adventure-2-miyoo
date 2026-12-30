@@ -12,6 +12,7 @@
 #include <shinobi.h>
 #include <string.h>
 #include "os/os.h"
+#include "chao_file.h"
 #include "system/loader.h"
 
 /* ---- the graphics chip's library, Kamui ---- */
@@ -387,6 +388,20 @@ void pdExecPeripheralServer(void)
 }
 const PDS_PERIPHERAL *pdGetPeripheral(Uint32 port) { if (!pads[0].info) pdExecPeripheralServer(); return &pads[port < 24 ? port : 23]; }
 const PDS_PERIPHERALINFO *pdGetPeripheralInfo(Uint32 port) { if (!pads[0].info) pdExecPeripheralServer(); return &pad_infos[port < 24 ? port : 23]; }
+
+/* a stage is cleared: its rings go to the Chao world's Black Market (chao_market.inc), and new things come in there */
+void port_bank_rings(int rings)
+{
+    struct chao_file f;
+    memset(&f, 0, sizeof f);
+    if (!os_card_read(".chao", &f, 0, sizeof f)) { memset(&f, 0, sizeof f); os_card_read(".chao", &f, 0, 4); }
+    if (f.mark != 'C') memset(&f, 0, sizeof f);
+    f.mark = 'C'; f.stock++; f.sold = 0;
+    if (rings > 0) f.rings += rings;
+    if (f.rings > CHAO_RINGS_MOST) f.rings = CHAO_RINGS_MOST;
+    os_log("%d rings banked: %d", rings, f.rings);
+    os_card_write(".chao", &f, sizeof f);
+}
 
 /* ---- what the decompilation's own Dreamcast port adds ---- */
 Float port_view_x(Float x) { return x; }
