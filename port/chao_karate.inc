@@ -47,7 +47,7 @@ static void ready(struct fighter *f, struct task *chao)
     int i;
     memset(f, 0, sizeof *f);
     f->chao = chao;
-    for (i = 0; i < SHOWN; i++) { struct skill s; get(of(chao), i, &s); f->skill[i] = s.level; }
+    for (i = 0; i < SHOWN; i++) { struct skill s; get(of(chao), i, &s); f->skill[i] = s.points / 20; } /* the points, so that the grade counts: a level of grade C is about one */
     f->health = f->most = 100 + f->skill[0] * 3;
     f->breath = f->deep = 70 + f->skill[4];
     f->wait = 30 + (int)(rand() % 40);
@@ -83,6 +83,7 @@ static int fight_start(void)
     chao_new_gene(&gene);
     other = chao_create(&gene, NULL, NULL, &mat, 0, NULL); /* without a place in the save */
     if (!other) return 0;
+    for (i = 0; i < SHOWN; i++) { struct skill s = { 0, 0, 0, 2 }; put(of(other), i, &s); }
     for (i = 0; i < SHOWN; i++) set_level(of(other), i, ranks[rank].level + (int)(rand() % 5));
     of(other)->color = ranks[rank].color;
     for (i = 0; i < 7 && ranks[rank].chao[i]; i++) of(other)->name[i] = (char)(ranks[rank].chao[i] - ' ');

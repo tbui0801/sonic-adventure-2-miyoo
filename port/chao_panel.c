@@ -31,6 +31,9 @@
 #include "camera/stack.h"
 #include "chao/behavior.h"
 #include "chao/idle.h"
+#include "chao/face.h"
+#include "chao/planting.h"
+#include "object/chaos_drive.h"
 #include "chao/motion.h"
 #include "chao/seed.h"
 #include "chao/sound.h"
@@ -394,7 +397,7 @@ void chao_panel_colors(void)
 
 /* SA2_CHAO_TEST=KINDS: for tests, a Chao is made before the player, and every ten seconds it is given the next thing of KINDS, a letter each: a to y
  * the animals and Drives in the game's order (v to y the Drives), 1 to pick it up, 2 to
- * leave for the lobby and come back, 3 to make it ready to change its shape (into a swimmer), 4 to be reborn, 5 a garden fruit, 6 a Chao fruit, 7 to lay an egg with itself, 8 to forget the panel's numbers, 9 to put the others beside the player, 0 to make it strong, - to age an adult by a year, = to keep it before the camera from then on, . to wait */
+ * leave for the lobby and come back, 3 to make it ready to change its shape (into a swimmer), 4 to be reborn, 5 a garden fruit, 6 a Chao fruit, 7 to lay an egg with itself, 8 to forget the panel's numbers, 9 to put the others beside the player, 0 to make it strong, - to age an adult by a year, E F H S for an egg, a fruit, a hat or a seed in the player's hands, = to keep it before the camera from then on, . to wait */
 static void test(void)
 {
     static int t, next, pinned;
@@ -446,6 +449,8 @@ static void test(void)
         one->work->pos = at; one->work->pos.x += njSin(player_work[0]->ang.y) * (i & 1 ? 7 : -7); one->work->pos.z += njCos(player_work[0]->ang.y) * (i & 1 ? 7 : -7);
         if (t % 600 == 0) os_log("chao %d: type %d color %d texture %d shiny %d body %d", i, p->type, p->color, p->texture, p->shiny, p->body);
     }
+    static struct task *given; /* it has to have landed */
+    if (given && t % 600 == 160) { player_hand_task(0, given); given = NULL; }
     if (++t % 600 == 100 && kinds[next] == '.') next++; /* wait */
     else if (t % 600 == 100 && kinds[next]) {
         NJS_VECTOR speed = { 0.0F, 0.0F, 0.0F };
@@ -455,6 +460,11 @@ static void test(void)
         case '0': for (i = 0; i < 5; i++) { int n; for (n = 0; n < 30; n++) add(mine, i, 100); of(mine)->stats[skill_of[i]] = 1500; } tell(mine, "strong"); return;
         case '9': return;
         case '=': pinned = 1; return;
+        case 'E': { struct task *egg = make_egg(0, 3); if (egg) player_hand_task(0, egg); return; }
+        case 'F': case 'H': case 'S': {
+            struct task *thing = kinds[next - 1] == 'F' ? garden_fruit_create(GARDEN_FRUIT_HEART, &at, 0, &speed) : kinds[next - 1] == 'H' ? garden_drop_headgear(GARDEN_HEADGEAR_SKULL, &at, 0, &speed) : garden_seed_create(4, &at, 0, &speed);
+            given = thing; pinned = 1; /* the Chao out of its reach */
+            return; }
         case '-': os_log("chao years: adult %d, life %d of %d", of(mine)->adult_age, of(mine)->life, of(mine)->lifespan);
             if (of(mine)->type == CHAO_CHILD) chao_change_form(mine, CHAO_NORMAL_ADULT);
             of(mine)->age_timer = 0xfff0; return;
@@ -481,6 +491,7 @@ static void test(void)
         else garden_drive_create(kind - ANIMAL_KINDS, &at, &speed);
         item = NULL;
     }
+    if (next && kinds[next - 1] >= 'A' && kinds[next - 1] <= 'Z') return; /* the player's to keep */
     /* held out to it, as a player does: the Chao is kept at the hands until it takes the thing */
     const int category = next && kinds[next - 1] < 'a' ? GARDEN_OBJECT_FRUIT : GARDEN_OBJECT_MINIMAL;
     for (i = garden_object_count(category); i-- > 0;) {

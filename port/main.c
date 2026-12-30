@@ -25,13 +25,65 @@ extern unsigned pictures;
 extern unsigned draw_us; /* time spent in the software renderer */
 
 void audio_start(void);
+/* ---- the pace ---- */
+#define BLANK 16683
+static struct { Uint8 count, fast; } speed = {0, 0}; /* kept beside the saves, in .speed */
+int port_overlap;
+static unsigned waited_us;
+static void speed_load(void)
+{
+    static int once;
+    if (once++) return;
+    if (os_card_size(".speed") == sizeof speed) os_card_read(".speed", &speed, 0, sizeof speed);
+    speed.count &= 1; speed.fast &= 1;
+    if (os_env("SA2_RATE")) speed.count = 1;
+    if (os_env("SA2_FAST")) speed.fast = (Uint8)atoi(os_env("SA2_FAST"));
+}
+/* SELECT shows the picture rate, or not; with R held, it changes the pace. In Chao World SELECT is the Chao options' */
+void port_speed_buttons(unsigned held, int taken)
+{
+    static unsigned were;
+    const unsigned press = held & ~were;
+    were = held;
+    speed_load();
+    if (taken || !(press & B_SELECT) || held & B_START) return;
+    if (held & (B_R1 | B_R2)) { speed.fast ^= 1; speed.count = 1; }
+    else if (stage_current_id() == STAGE_CHAO && game_state.mode == GAME_MODE_STAGE) return;
+    else speed.count ^= 1;
+    os_card_write(".speed", &speed, sizeof speed);
+}
+void port_rate(void) { pvr_counter(speed.count ? 1 + speed.fast : 0); }
 /* How many sixtieths of a second a picture of play stands for. The game reckons it from the console's timers, where the graphics chip draws
- * beside the processor; here the drawing is part of the wait, and it came out a third too fast. So: what the clock says, at most 4. */
+ * beside the processor; here the drawing is part of the wait, and it came out a third too fast. So: what the clock says, at most 4.
+ * The usual pace is even: a picture every two sixtieths, shown on the beat, as unequal ones look jumpy even where there are more of them.
+ * What does not fit runs on beside the game's next step, and a picture that comes half a sixtieth late or more stands for three. */
+static int even_steps(void)
+{
+    static uint64_t beat;
+    uint64_t now = os_game_us();
+    int n = 2;
+    if (!beat || now > beat + 500000 || now + 100000 < beat) { pvr_finish(); beat = os_game_us(); return 2; } /* after a pause or a load */
+    beat += 2 * BLANK;
+    while (now < beat && pvr_help()) now = os_game_us();
+    if (now < beat) {
+        const uint64_t from = os_us();
+        while ((now = os_game_us()) < beat) os_sleep_us((uint32_t)(beat - now));
+        waited_us += (unsigned)(os_us() - from);
+        pvr_finish();
+        return 2;
+    }
+    if (!pvr_help()) pvr_finish();
+    while (n < 4 && now > beat + BLANK / 2) { n++; beat += BLANK; }
+    if (now > beat + BLANK) beat = now - BLANK;
+    return n;
+}
 int port_steps(void)
 {
     static uint64_t last;
     static float owed;
+    port_overlap = 1;
     if (os_env("SA2_SKIP")) return 2;
+    if (!speed.fast) return even_steps();
     const uint64_t now = os_game_us();
     const float passed = (float)(now - last) * (59.94f / 1e6f);
     int n;
@@ -56,6 +108,7 @@ static int keep_place(void)
 {
     uint32_t lists[LISTS];
     int i, ok;
+    pvr_finish(); /* the Switcher keeps what is on the screen */
     set_imask(IMASK_ALL);
     for (i = 0; i < LISTS; i++) lists[i] = kmGetCurrentVertexOffset(i) * 4;
     ok = os_state_save(lists);
@@ -135,7 +188,7 @@ int main(void)
         snapshot_current->total_steps += frame_step_count;
         snapshots_swap();
         timer_frame_end();
-        { unsigned us = (unsigned)(os_us() - began); busy += us; if (us > worst) worst = us; }
+        { unsigned us = (unsigned)(os_us() - began) - waited_us; waited_us = 0; busy += us; if (us > worst) worst = us; }
         wait_for_frame();
         if (os_env("SA2_MOVES") && player_records[0] && player_work[0] && steps > 110) { /* what moves the player, a line a picture */
             const struct player *r = player_records[0]; const struct task_work *w = player_work[0];
@@ -157,6 +210,7 @@ int main(void)
             const uint64_t now = os_us();
             /* the renderer's part may run inside or outside the busy part, so it is given on its own */
             os_log("speed: %.1f pictures a second; busy %.1f ms a picture, worst %.1f; renderer %.1f ms", (pictures - pictures_then) * 1e6 / (double)(now - last), busy / 60e3, worst / 1e3, draw_us / 60e3);
+            { uint32_t unpacked, bytes, differ; pvr_counts(&unpacked, &bytes, &differ); os_log("textures: %u unpacked, %u KB held; waits differ by %.1f ms", (unsigned)unpacked, (unsigned)(bytes / 1024), differ / 60e3); }
             last = now; busy = worst = draw_us = 0; pictures_then = pictures;
             const struct task_work *w = player_work[0];
             os_log("step %u, picture %u, stage steps %u, mini event %d, clock %d:%02d stopped %d, %d steps a picture, mode %d, at %d %d %d", steps, pictures, (unsigned)game_state.steps,

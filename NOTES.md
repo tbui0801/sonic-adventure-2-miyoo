@@ -51,7 +51,15 @@ Not tried: the two-player stages, a stage played to its end; of the Chao races, 
 
 The drawing is nearly all of the work; the game itself is about 2 million instructions a picture. On eight frames of the demo, on
 the busiest core: first renderer 51.4 million a picture, now 11.8 (21 over both cores). The fine text adds about 12% in play and doubles the title and menus. Tried and no better: stepping values from row
-to row in `fill`. Left to try: drawing one picture while the game works out the next, half-size texels (16 bits).
+to row in `fill`. Left to try: half-size texels (16 bits), less detail in heavy scenes. Compiler flags (-O3, unrolling, tuning) give 4% at most.
+- In stages the other core draws while the game works out the next picture (`port_overlap`, `pvr_draw` begins, `pvr_finish` ends and shows). There are two
+  `struct scene`s; textures are read when the lists are, and a dropped one is only freed once no picture can use it (`bury`). Menus and cutscenes end each picture at once.
+- The pace (`even_steps`): a picture every two sixtieths, on a beat; three where one is half a sixtieth late. The old way (R + SELECT, "F" in the counter) changed its
+  step on 47% of the pictures of Sand Ocean in qemu, the even one on 1%. That, more than the rate, was what looked jumpy.
+- A scene's new textures cost 42 million instructions before, 11 now (rows at a time); over 20 MB only the longest unseen go, where all but the last pictures' did.
+- SELECT: the counter, a graph of the last 64 pictures as they came on the screen, and the longest wait of the last half second. Kept in `saves/.speed`. `SA2_RATE=1`, `SA2_FAST=1` for tests.
+- To test the pace as on a slower machine use `SA2_SLOW=N` (everything drawn N times) on two whole cores: docker's `--cpus` stops and starts the program, and
+  long and short waits take turns that are not the game's. The log's `waits differ` is how much each wait differs from the one before; 1 to 3 ms is even.
 qemu's milliseconds say little: vector instructions are slow there. On the device the app's `log.txt` has a speed line every 60 pictures.
 
 ## Traps
@@ -109,3 +117,6 @@ qemu's milliseconds say little: vector instructions are slow there. On the devic
 - A fight: the opponent is a Chao without a place in the save, removed afterwards. Both have CHAO_RUNS_BEHAVIOR and CHAO_COLLIDES off and are placed each step; a camera mode of our own is pushed for it. It is held before the player, wherever that is (also in the pool).
 - The player's way ahead is (cos, -sin) of ang.y + 0x4000 in the gardens.
 - For tests: SA2_RINGS=N, SA2_CLEAR=STEP (wins the stage with 123 rings), and SA2_CHAO_TEST beginning with 2 to get to another garden (SA2_CHAO_AREA) with the Chao.
+- The market also buys (half its price) what the player holds: fruit, seeds, hats, eggs; an egg leaves the save too (`chao_remove_resident`). It sells an animal and a Chaos Drive as well.
+- Grades change only the points a level is worth; bars and levels do not go by them, nor do the races. Karate goes by the points (a level of grade C is about one).
+- Faces: the defaults in the Chao's record; a dark Chao's eyes and a Chaos Chao's face go by the shape. Names: seven letters of the font's codes, the first 0 ends it.

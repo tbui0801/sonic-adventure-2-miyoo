@@ -95,6 +95,7 @@ CALLBACK(kmSetPALEXTCallback, PAL_EXTENSION_CALLBACK)
 KMSTATUS kmfSetFatalErrorCallback(PKMCALLBACKFUNC f) { return KMSTATUS_SUCCESS; }
 
 unsigned draw_us;
+void port_rate(void);
 KMSTATUS kmRender(void)
 {
     struct pvr_frame f;
@@ -114,7 +115,15 @@ KMSTATUS kmRender(void)
     f.alpha_test = REGISTER(0x11c) & 255;
     static int skip = -1;
     if (skip < 0) skip = os_env("SA2_SKIP") ? atoi(os_env("SA2_SKIP")) : 0;
-    if (!skip || pictures % skip == 0) { const uint64_t began = os_us(); pvr_draw(&f); draw_us += (unsigned)(os_us() - began); }
+    if (!skip || pictures % skip == 0) {
+        extern int port_overlap; /* main.c: in a stage the other core draws on while the game works out the next picture */
+        const uint64_t began = os_us();
+        port_rate();
+        pvr_draw(&f);
+        if (!port_overlap) pvr_finish();
+        port_overlap = 0;
+        draw_us += (unsigned)(os_us() - began);
+    }
     pictures++;
     rewind_lists();
     call_back(END_RENDER_CALLBACK);
@@ -357,6 +366,7 @@ static unsigned cross(unsigned now)
 
 /* for a menu of our own over the game: what is held, and whether the game is to see none of it */
 unsigned port_buttons, port_pad_taken;
+void port_speed_buttons(unsigned held, int taken);
 void pdExecPeripheralServer(void)
 {
     /* by letter, as the game shows them on the screen: A jumps, B acts */
@@ -367,6 +377,7 @@ void pdExecPeripheralServer(void)
     Uint32 on = 0;
     unsigned i;
     port_buttons = held;
+    port_speed_buttons(held, port_pad_taken);
     for (i = 0; i < 24; i++) { pads[i].info = &pad_infos[i]; pads[i].name = ""; }
     for (i = 0; i < sizeof map / sizeof *map; i++) if (now & map[i].from) on |= map[i].to;
     p->support = PDD_DEV_SUPPORT_AY1 | PDD_DEV_SUPPORT_AX1 | PDD_DEV_SUPPORT_AL | PDD_DEV_SUPPORT_AR | PDD_DEV_SUPPORT_TX | PDD_DEV_SUPPORT_TY |

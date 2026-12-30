@@ -34,6 +34,8 @@ static void save(const char *folder, const char *frame, const char *which, const
     for (i = 0; i < 320 * 240; i++) { const uint8_t c[3] = {(uint8_t)(p[i] >> 16), (uint8_t)(p[i] >> 8), (uint8_t)p[i]}; fwrite(c, 1, 3, f); }
     fclose(f);
 }
+__attribute__((weak)) void pvr_finish(void);
+static void begin(const struct pvr_frame *f) { pvr_draw(f); if (pvr_finish) pvr_finish(); } /* older ones end it themselves */
 int main(int n, char **a)
 {
     const int times = getenv("TIMES") ? atoi(getenv("TIMES")) : 1, both = !getenv("NEW_ONLY");
@@ -58,8 +60,8 @@ int main(int n, char **a)
             t2 = os_us(); ref_draw(&f); t3 = os_us(); mark(0);
             memcpy(first, shown, sizeof first);
         }
-        pvr_draw(&f); mark(2 * i + 1);
-        t0 = os_us(); for (k = 0; k < times; k++) pvr_draw(&f); t1 = os_us(); mark(0);
+        begin(&f); mark(2 * i + 1);
+        t0 = os_us(); for (k = 0; k < times; k++) begin(&f); t1 = os_us(); mark(0);
         sum += t1 - t0;
         for (k = 0; both && k < 320 * 240; k++) {
             int c, most = 0;

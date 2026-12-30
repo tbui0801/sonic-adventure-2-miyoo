@@ -29,8 +29,8 @@ Start it from **Ports**; Onion's Game Switcher only knows games started there.
 | L, R | turn the camera |
 | MENU | keep your place and leave |
 | POWER | keep your place and sleep |
-| SELECT, in a Chao garden | The Black Market (its rings come from cleared stages), Chao karate, and the Chao options: faster skills, no old age, a Chao editor (L and R turn its pages: skills, looks, animal parts, new eggs). All off at first |
-| SELECT + START | leave without keeping your place |
+| SELECT, in a Chao garden | The Black Market (its rings come from cleared stages), Chao karate, and the Chao options: faster skills, no old age, a Chao editor (L and R turn its pages: skills, grades, name, looks and face, animal parts, new eggs). All off at first |
+| SELECT + START, held for a second | leave without keeping your place |
 
 Your saves are in `App/SonicAdventure2/saves`. A place kept with MENU or POWER only loads in the build it was made with; normal saves carry over.
 
@@ -45,3 +45,8 @@ How it is made, and how to test it: [NOTES.md](NOTES.md).
 ## Rights
 
 Not connected with SEGA. Sonic Adventure 2 is SEGA's. The decompilation has no license, so its code is not in here; `build.sh` fetches it from its authors. `external/minimp3` is CC0.
+
+## Frame rate
+
+SELECT shows or hides the frame rate, a graph of the last frames (green at 26 or more, yellow, red under 20; the line is 30) and the longest wait for one (in Chao World, SELECT opens the Chao options instead). R + SELECT switches between
+a steady 30 frames a second, which is the usual, and as many as the Miyoo manages, marked F.

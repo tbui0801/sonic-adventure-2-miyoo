@@ -76,6 +76,10 @@ struct pvr_frame {
     const uint32_t *palette;   /* 1024 */
     uint32_t palette_format, texture_control, alpha_test;
 };
-void pvr_draw(const struct pvr_frame *frame);
+void pvr_draw(const struct pvr_frame *frame); /* begins it */
+int pvr_help(void);
+void pvr_finish(void); /* ends and shows it */
+void pvr_counter(int on); /* the picture rate on the screen: 0 no, 1 yes, 2 with an F */
+void pvr_counts(uint32_t *unpacked, uint32_t *bytes, uint32_t *differ);
 void pvr_texture_written(uint32_t offset, uint32_t bytes);
 #endif

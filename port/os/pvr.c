@@ -8,6 +8,7 @@
 #define _GNU_SOURCE
 #include "os.h"
 #include <arm_neon.h>
+#include <malloc.h>
 #include <math.h>
 #include <pthread.h>
 #include <stdatomic.h>
@@ -32,7 +33,7 @@
 /* px, py: the first pixel whose middle is at or after x, y. c[7]: 0 until u, v and c are filled in, which waits for a triangle that shows */
 struct vertex { float x, y, z, u, v; int16_t px, py; int16_t c[8]; };
 #define ONE 32700.0f
-struct texture { uint32_t tex, size, from, bytes; uint32_t *at; uint32_t level[LEVELS]; uint16_t w, h; uint8_t shift_u, shift_v, levels; uint32_t last, palette_sum, texels; };
+struct texture { uint32_t tex, size, from, bytes; uint32_t *at; uint32_t level[LEVELS]; uint16_t w, h; uint8_t shift_u, shift_v, levels; uint32_t last, palette_sum, texels, buried; struct texture *next; };
 struct state { const struct texture *t; uint32_t isp, tsp, tex; int clip[4]; uint8_t kind, test, write, clipped, from, to, decal, flat, plain_uv, tex_alpha, fog_mode; uint32x4_t all, offset; }; /* all: the colors taken as 1; offset: whether one is added */
 struct tri { uint32_t a; uint8_t b, c; uint16_t state; int16_t top, bottom; }; /* b, c: counted from a */
 
@@ -45,8 +46,8 @@ static uint32_t now;
 #define TEXTURES 1024
 #define TEXTURE_BYTES (20u << 20)
 #define LARGEST 128
-static struct texture textures[TEXTURES];
-static uint32_t texture_bytes;
+static struct texture *textures[TEXTURES], *graves;
+static uint32_t texture_bytes, decoded;
 static uint32_t twist[1024];
 
 static uint32_t argb1555(uint32_t c) { const uint32_t r = c >> 10 & 31, g = c >> 5 & 31, b = c & 31; return (c & 0x8000 ? 0xff000000u : 0) | (r << 3 | r >> 2) << 16 | (g << 3 | g >> 2) << 8 | (b << 3 | b >> 2); }
@@ -60,12 +61,33 @@ static uint32_t yuv(int y, int u, int v)
     return 0xff000000u | clamp255(y + v * 11 / 8) << 16 | clamp255(y - (u * 11 + v * 22) / 32) << 8 | clamp255(y + u * 110 / 64);
 }
 
-static void release(struct texture *t)
+/* out of the store; its memory only goes once no picture under way can use it (bury) */
+static void release(struct texture **slot)
 {
-    if (!t->at) return;
-    free(t->at);
-    t->at = NULL;
+    struct texture *const t = *slot;
+    if (!t) return;
+    *slot = NULL;
     texture_bytes -= t->texels * 4;
+    t->buried = now;
+    t->next = graves;
+    graves = t;
+}
+static void bury(void)
+{
+    struct texture **at = &graves, *t;
+    while ((t = *at))
+        if (t->buried != now) { *at = t->next; free(t->at); free(t); } else at = &t->next;
+}
+/* the longest unseen go first, and no more than it takes: what is behind the player is wanted again when he turns */
+static void make_room(void)
+{
+    while (texture_bytes > TEXTURE_BYTES) {
+        struct texture **oldest = NULL;
+        int i;
+        for (i = 0; i < TEXTURES; i++) if (textures[i] && textures[i]->last + 2 < now && (!oldest || textures[i]->last < (*oldest)->last)) oldest = &textures[i];
+        if (!oldest) return;
+        release(oldest);
+    }
 }
 
 void pvr_texture_written(uint32_t offset, uint32_t bytes)
@@ -73,7 +95,32 @@ void pvr_texture_written(uint32_t offset, uint32_t bytes)
     int i;
     offset &= DC_VRAM_BYTES - 1;
     for (i = 0; i < TEXTURES; i++)
-        if (textures[i].at && textures[i].from < offset + bytes && offset < textures[i].from + textures[i].bytes) release(&textures[i]);
+        if (textures[i] && textures[i]->from < offset + bytes && offset < textures[i]->from + textures[i]->bytes) release(&textures[i]);
+}
+
+/* a row of 16-bit texels, eight at a time; writes up to seven beyond n */
+static void unpack_row(uint32_t *to, const uint16_t *from, uint32_t n, int format)
+{
+    uint32_t i;
+    uint8x8x4_t c;
+    for (i = 0; i < n; i += 8) {
+        const uint16x8_t v = vld1q_u16(from + i);
+        if (format == 0) {
+            c.val[0] = vmovn_u16(vshlq_n_u16(v, 3)); c.val[1] = vshrn_n_u16(v, 2); c.val[2] = vshrn_n_u16(v, 7);
+            c.val[3] = vreinterpret_u8_s8(vmovn_s16(vshrq_n_s16(vreinterpretq_s16_u16(v), 15)));
+            c.val[1] = vsri_n_u8(c.val[1], c.val[1], 5);
+        } else if (format == 2) {
+            c.val[0] = vmovn_u16(vshlq_n_u16(v, 4)); c.val[1] = vmovn_u16(v); c.val[2] = vshrn_n_u16(v, 4); c.val[3] = vshrn_n_u16(v, 8);
+            c.val[0] = vsri_n_u8(c.val[0], c.val[0], 4); c.val[1] = vsri_n_u8(c.val[1], c.val[1], 4); c.val[2] = vsri_n_u8(c.val[2], c.val[2], 4); c.val[3] = vsri_n_u8(c.val[3], c.val[3], 4);
+            vst4_u8((uint8_t *)(to + i), c);
+            continue;
+        } else {
+            c.val[0] = vmovn_u16(vshlq_n_u16(v, 3)); c.val[1] = vshrn_n_u16(v, 3); c.val[2] = vshrn_n_u16(v, 8); c.val[3] = vdup_n_u8(255);
+            c.val[1] = vsri_n_u8(c.val[1], c.val[1], 6);
+        }
+        c.val[0] = vsri_n_u8(c.val[0], c.val[0], 5); c.val[2] = vsri_n_u8(c.val[2], c.val[2], 5);
+        vst4_u8((uint8_t *)(to + i), c);
+    }
 }
 
 /* the texel of a twiddled w x h level is at twiddled(x, y): the smaller side's bits woven, then the larger side's rest */
@@ -128,14 +175,30 @@ static int decode(struct texture *t)
     for (t->shift_v = 0; 1u << t->shift_v < t->h; t->shift_v++) {}
     t->texels = 0;
     for (t->levels = 0; t->levels < LEVELS && (!t->levels || ((t->w >> t->levels) >= 2 && (t->h >> t->levels) >= 2)); t->levels++) { t->level[t->levels] = t->texels; t->texels += (uint32_t)(t->w >> t->levels) * (t->h >> t->levels); }
-    t->at = malloc(t->texels * 4);
+    t->at = malloc(t->texels * 4 + 32);
     if (!t->at) return 0;
     texture_bytes += t->texels * 4;
     t->from = (t->tex & 0x1fffff) << 3;
     t->bytes = end - t->from;
     t->palette_sum = paletted ? palette_sum(t->tex, format) : 0;
     at = ram + base;
-    for (y = 0; y < t->h; y++)
+    if (format < 3 && !(plain && vq)) { /* the usual ones, by the row */
+        static uint32_t along[1024], colors[1024 + 8];
+        static uint16_t row[1024 + 8];
+        const uint32_t tw = vq ? (lw >> 1 ? lw >> 1 : 1) : lw, th = vq ? (lh >> 1 ? lh >> 1 : 1) : lh;
+        if (!plain) for (x = 0; x < t->w; x++) along[x] = twiddled((x << skip_x) >> vq, 0, tw, th);
+        if (vq) unpack_row(colors, book, 1024, format);
+        for (y = 0; y < t->h; y++) {
+            const uint32_t sy = y << skip_y, down = plain ? 0 : twiddled(0, sy >> vq, tw, th);
+            uint32_t *const out = t->at + y * t->w;
+            if (vq) for (x = 0; x < t->w; x++) out[x] = colors[at[along[x] + down] * 4u + ((x << skip_x) & 1) * 2 + (sy & 1)];
+            else {
+                const uint16_t *const from = (const uint16_t *)at + (plain ? sy * line : down);
+                if (plain) for (x = 0; x < t->w; x++) row[x] = from[x << skip_x]; else for (x = 0; x < t->w; x++) row[x] = from[along[x]];
+                unpack_row(out, row, t->w, format); /* the next row, or the room behind the last, takes what is too much */
+            }
+        }
+    } else for (y = 0; y < t->h; y++)
         for (x = 0; x < t->w; x++) {
             const uint32_t sx = x << skip_x, sy = y << skip_y;
             uint32_t c;
@@ -179,41 +242,52 @@ static struct texture *texture(uint32_t tex, uint32_t tsp)
 {
     const uint32_t size = tsp & 63, format = tex >> 27 & 7;
     uint32_t slot = (tex * 2654435761u ^ size * 40503u) >> 22, i;
-    struct texture *oldest = NULL;
+    struct texture **oldest = NULL, *t;
     if (format == 4 || format == 7) return NULL;
     for (i = 0; i < 16; i++) {
-        struct texture *t = &textures[(slot + i) & (TEXTURES - 1)];
-        if (t->at && t->tex == tex && t->size == size) {
-            if (t->last != now && (format == 5 || format == 6) && palette_sum(tex, (int)format) != t->palette_sum) { release(t); oldest = t; break; }
+        struct texture **const at = &textures[(slot + i) & (TEXTURES - 1)];
+        t = *at;
+        if (t && t->tex == tex && t->size == size) {
+            if (t->last != now && (format == 5 || format == 6) && palette_sum(tex, (int)format) != t->palette_sum) { release(at); oldest = at; break; }
             t->last = now;
             return t;
         }
-        if (!oldest || !t->at || (oldest->at && t->last < oldest->last)) if (!oldest || oldest->at) oldest = t;
+        if (!oldest || (*oldest && (!t || t->last < (*oldest)->last))) oldest = at;
     }
     release(oldest);
-    if (texture_bytes > TEXTURE_BYTES)
-        for (i = 0; i < TEXTURES; i++) if (textures[i].at && textures[i].last + 2 < now) release(&textures[i]);
-    oldest->tex = tex;
-    oldest->size = size;
-    oldest->last = now;
-    return decode(oldest) ? oldest : NULL;
+    if (texture_bytes > TEXTURE_BYTES) make_room();
+    if (!(t = calloc(1, sizeof *t))) return NULL;
+    t->tex = tex;
+    t->size = size;
+    t->last = now;
+    if (!decode(t)) { free(t->at); free(t); return NULL; }
+    decoded++;
+    return *oldest = t;
 }
 
 /* ---- this picture's things ---- */
 #define MOST_VERTICES 60000
 #define MOST_TRIS 60000
 #define MOST_STATES 8192
-static struct vertex *vertices;
-static struct state *states;
-static struct tri *tris[3];            /* solid, with holes, see-through */
-static uint32_t *keys[3], counts[3], vertex_count, state_count;
 enum { SOLID, PUNCH, BLEND };
-static struct { const struct tri **at; uint32_t count, room; } bands[BANDS];
 #define MOST_FINE 8192
-static struct { struct vertex v[3]; struct tri t; } *fine; /* far to near */
-static uint32_t fine_count;
-static float fine_from;                /* the depth of the farthest; -1 where one's test needs the others' depths */
-static uint8_t fine_in[BANDS];         /* bands with any */
+#define GRAPH 64
+struct fine { struct vertex v[3]; struct tri t; };
+/* one picture's, made from the lists by the first thread. Two of them, so that one can be drawn while the game works out the next */
+static struct scene {
+    struct vertex *vertices;
+    struct state *states;
+    struct tri *tris[3];               /* solid, with holes, see-through */
+    uint32_t counts[3], vertex_count, state_count;
+    struct { const struct tri **at; uint32_t count, room; } bands[BANDS];
+    struct fine *fine;                 /* far to near */
+    uint32_t fine_count, back_color, alpha_test;
+    float fine_from;                   /* the depth of the farthest; -1 where one's test needs the others' depths */
+    uint8_t fine_in[BANDS];            /* bands with any */
+    char note[2][12];
+    uint8_t graph[GRAPH];
+} scenes[2], *built = &scenes[0], *drawn = &scenes[1];
+static uint32_t *keys[3];
 static uint32_t *shot;                 /* the whole fine picture, only for SA2_FINE_SHOTS */
 struct canvas { uint32_t *pixels; float *depth; }; /* of a band, by the picture's rows */
 
@@ -397,7 +471,7 @@ static inline __attribute__((always_inline)) void fill(const struct vertex *corn
                 } else {
                     if (kind != SOLID) A = LIGHT(tx.val[3], 3, mh, dh, oh, eh, 0, k);
                     if (kind == PUNCH) {
-                        in = vand_u8(in, vcge_u8(A, vdup_n_u8((uint8_t)frame->alpha_test)));
+                        in = vand_u8(in, vcge_u8(A, vdup_n_u8((uint8_t)drawn->alpha_test)));
                         if (!vget_lane_u64(vreinterpret_u64_u8(in), 0)) continue;
                     }
                     B = LIGHT(tx.val[0], 0, mh, dh, oh, eh, adds, k);
@@ -425,7 +499,7 @@ static inline __attribute__((always_inline)) void fill(const struct vertex *corn
     }
 }
 #define FILL(name, kind, textured, adds, simple) \
-    static __attribute__((noinline)) void name(const struct tri *f, const struct state *s, int top, int bottom) { fill(vertices, NULL, f, s, top, bottom, kind, textured, adds, simple, 0); }
+    static __attribute__((noinline)) void name(const struct tri *f, const struct state *s, int top, int bottom) { fill(drawn->vertices, NULL, f, s, top, bottom, kind, textured, adds, simple, 0); }
 FILL(solid_plain, SOLID, 1, 0, 1)
 FILL(solid_adds, SOLID, 1, 1, 1)
 FILL(solid_any, SOLID, 1, 1, 0)
@@ -528,7 +602,7 @@ static void draw_fine(int n)
     c.depth = (float *)room + FINE_W * BAND * 2 - first * 2 * FINE_W;
     /* where all of them are in front of the band's picture, depth is not needed */
     for (i = (uint32_t)first * W; i < (uint32_t)end * W; i += 4) nearest = vmaxq_f32(nearest, vld1q_f32(depth + i));
-    { const float32x2_t v = vpmax_f32(vget_low_f32(nearest), vget_high_f32(nearest)); before = vget_lane_f32(vpmax_f32(v, v), 0); front = fine_from >= before; }
+    { const float32x2_t v = vpmax_f32(vget_low_f32(nearest), vget_high_f32(nearest)); before = vget_lane_f32(vpmax_f32(v, v), 0); front = drawn->fine_from >= before; }
     for (y = first; y < end; y++) {
         const uint32_t *in = picture + y * W;
         const float *din = depth + y * W;
@@ -542,35 +616,71 @@ static void draw_fine(int n)
         }
     }
     if (front) memset(c.depth + first * 2 * FINE_W, 0, (size_t)FINE_W * BAND * 2 * 4);
-    for (i = 0; i < fine_count; i++) {
-        const struct tri *const f = &fine[i].t;
-        const struct state *const s = &states[f->state];
+    for (i = 0; i < drawn->fine_count; i++) {
+        const struct tri *const f = &drawn->fine[i].t;
+        const struct state *const s = &drawn->states[f->state];
         int top = f->top, bottom = f->bottom;
         if (top < first * 2) top = first * 2;
         if (bottom > end * 2) bottom = end * 2;
         if (s->clipped) { if (top < s->clip[1] * 2) top = s->clip[1] * 2; if (bottom > s->clip[3] * 2) bottom = s->clip[3] * 2; }
         if (top >= bottom) continue;
         /* one in front of the picture is in front of the flat ones before it too, as they come far to near */
-        if (fine_from >= 0 && fine[i].v[0].z >= before && s->t && fine_plain(fine[i].v, &c, s, top, bottom)) continue;
-        (s->t ? fine_blend : fine_color)(fine[i].v, &c, f, s, top, bottom);
+        if (drawn->fine_from >= 0 && drawn->fine[i].v[0].z >= before && s->t && fine_plain(drawn->fine[i].v, &c, s, top, bottom)) continue;
+        (s->t ? fine_blend : fine_color)(drawn->fine[i].v, &c, f, s, top, bottom);
     }
     os_show_rows(c.pixels, FINE_W, FINE_H, first * 2, end * 2);
     if (shot) memcpy(shot + first * 2 * FINE_W, room, (size_t)FINE_W * BAND * 2 * 4);
 }
 
 
+/* the picture rate, at the right under the game's own signs: a number, a graph with a column for each of the last pictures, high for fast,
+ * with a line at 30, and the longest wait. Only the rows from first to end */
+#define NOTE_X (W - GRAPH - 6)
+#define NOTE_Y 28
+#define GRAPH_H 30
+static void draw_letters(const char *say, int left, int top, int first, int end)
+{
+    static const char letters[] = "0123456789FPSM ";
+    static const uint16_t shapes[] = {075557, 026227, 071747, 071717, 055711, 074717, 074757, 071111, 075757, 075717, 074744, 075744, 074717, 057755, 0}; /* rows of three, from the top */
+    int x, y;
+    for (; *say; say++, left += 8) {
+        const char *const at = strchr(letters, *say);
+        const uint32_t shape = at ? shapes[at - letters] : 0;
+        for (y = 0; y < 10; y++) if (y + top >= first && y + top < end) for (x = 0; x < 6; x++) if (shape >> (14 - y / 2 * 3 - x / 2) & 1) picture[(y + top) * W + left + x] = 0xffffff;
+    }
+}
+static void draw_note(int first, int end)
+{
+    const int graph = NOTE_Y + 14, last = graph + GRAPH_H + 14;
+    int x, y;
+    if (!drawn->note[0][0] || end <= NOTE_Y || first >= last) return;
+    for (y = first > NOTE_Y ? first : NOTE_Y; y < end && y < last; y++) {
+        uint32_t *const row = picture + y * W + NOTE_X;
+        const int up = graph + GRAPH_H - y; /* 1 for the graph's lowest row */
+        for (x = -3; x < GRAPH + 3; x++) row[x] = row[x] >> 2 & 0x3f3f3f;
+        if (up < 1 || up > GRAPH_H) continue;
+        if (up == 15) for (x = 0; x < GRAPH; x++) row[x] = 0x909090;
+        for (x = 0; x < GRAPH; x++) {
+            const int high = drawn->graph[x];
+            if (up <= high) row[x] = high >= 13 ? 0x30d040 : high >= 10 ? 0xf0c020 : 0xf03020; /* 26 and more, 20 and more, fewer */
+        }
+    }
+    draw_letters(drawn->note[0], NOTE_X, NOTE_Y + 2, first, end);
+    draw_letters(drawn->note[1], NOTE_X, graph + GRAPH_H + 2, first, end);
+}
+
 static void draw_band(int n)
 {
     const int first = n * BAND, end = first + BAND;
     uint32_t i;
-    uint32x4_t back = vdupq_n_u32(frame->back_color & 0xffffff);
+    uint32x4_t back = vdupq_n_u32(drawn->back_color & 0xffffff);
     for (i = (uint32_t)first * W; i < (uint32_t)end * W; i += 4) { vst1q_u32(picture + i, back); vst1q_f32(depth + i, vdupq_n_f32(0)); }
-    for (i = 0; i < bands[n].count; i++) {
-        const struct tri *const f = bands[n].at[i];
-        const struct state *const s = &states[f->state];
-        const struct vertex *const a = &vertices[f->a], *const b = a + f->b, *const c = a + f->c;
+    for (i = 0; i < drawn->bands[n].count; i++) {
+        const struct tri *const f = drawn->bands[n].at[i];
+        const struct state *const s = &drawn->states[f->state];
+        const struct vertex *const a = &drawn->vertices[f->a], *const b = a + f->b, *const c = a + f->c;
         int top = f->top, bottom = f->bottom;
-        if (i + 4 < bands[n].count) __builtin_prefetch(&vertices[bands[n].at[i + 4]->a]);
+        if (i + 4 < drawn->bands[n].count) __builtin_prefetch(&drawn->vertices[drawn->bands[n].at[i + 4]->a]);
         if (top < first) top = first;
         if (bottom > end) bottom = end;
         if (s->clipped) { if (top < s->clip[1]) top = s->clip[1]; if (bottom > s->clip[3]) bottom = s->clip[3]; }
@@ -586,7 +696,8 @@ static void draw_band(int n)
         } else if (s->kind == PUNCH) (s->t ? punch : punch_color)(f, s, top, bottom);
         else (s->t ? blend : blend_color)(f, s, top, bottom);
     }
-    if (fine_in[n] || shot) draw_fine(n);
+    draw_note(first, end);
+    if (drawn->fine_in[n] || shot) draw_fine(n);
     else os_show_rows(picture, W, H, first, end);
 }
 
@@ -595,10 +706,12 @@ static atomic_int next_band, bands_done;
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t begin = PTHREAD_COND_INITIALIZER, finished = PTHREAD_COND_INITIALIZER;
 static uint32_t round_now;
+static int slow = 1; /* SA2_SLOW=N, for tests: everything drawn N times, as a slower machine would take */
+static void draw_slowly(int n) { int i; for (i = 0; i < slow; i++) draw_band(n); }
 static void draw_bands(void)
 {
     int n, did = 0;
-    while ((n = atomic_fetch_add(&next_band, 1)) < BANDS) { draw_band(n); did++; }
+    while ((n = atomic_fetch_add(&next_band, 1)) < BANDS) { draw_slowly(n); did++; }
     if (did && atomic_fetch_add(&bands_done, did) + did == BANDS) { pthread_mutex_lock(&lock); pthread_cond_signal(&finished); pthread_mutex_unlock(&lock); }
 }
 static void *helper(void *unused)
@@ -689,7 +802,7 @@ static inline int most_of(int a, int b, int c) { if (b > a) a = b; return c > a 
 /* the triangle of vertices a, a + ib, a + ic, if any pixel of it can show. t fills in what is missing of its vertices; NULL: nothing is */
 static inline void triangle(uint32_t ia, int ib, int ic, const struct state *s, uint32_t odd, const struct strip *t, int n)
 {
-    struct vertex *const a = &vertices[ia], *const b = a + ib, *const c = a + ic;
+    struct vertex *const a = &built->vertices[ia], *const b = a + ib, *const c = a + ic;
     const int top = least_of(a->py, b->py, c->py), bottom = most_of(a->py, b->py, c->py);
     const uint32_t cull = s->isp >> 27 & 3;
     float area;
@@ -701,16 +814,16 @@ static inline void triangle(uint32_t ia, int ib, int ic, const struct state *s, 
     if (!(fabsf(area) > 1e-6f && fabsf(area) < 1e14f)) return;
     if (cull >= 2 && (cull == 2 ? area < 0 : area > 0) != odd) return;
     if (!(a->z > 0 && b->z > 0 && c->z > 0 && a->z + b->z + c->z < 1e30f)) return;
-    if (counts[s->kind] == MOST_TRIS) return;
+    if (built->counts[s->kind] == MOST_TRIS) return;
     if (t) {
         if (!a->c[7]) finish(a, t, n);
         if (!b->c[7]) finish(b, t, n + ib);
         if (!c->c[7]) finish(c, t, n + ic);
     }
-    to = &tris[s->kind][counts[s->kind]];
-    to->a = ia; to->b = (uint8_t)ib; to->c = (uint8_t)ic; to->state = (uint16_t)(s - states); to->top = (int16_t)top; to->bottom = (int16_t)bottom;
+    to = &built->tris[s->kind][built->counts[s->kind]];
+    to->a = ia; to->b = (uint8_t)ib; to->c = (uint8_t)ic; to->state = (uint16_t)(s - built->states); to->top = (int16_t)top; to->bottom = (int16_t)bottom;
     key.f = s->kind == BLEND ? a->z + b->z + c->z : most(a->z, most(b->z, c->z));
-    keys[s->kind][counts[s->kind]++] = key.u; /* positive floats sort as whole numbers do */
+    keys[s->kind][built->counts[s->kind]++] = key.u; /* positive floats sort as whole numbers do */
 }
 
 static void draw_list(int list)
@@ -737,8 +850,8 @@ static void draw_list(int list)
             volume = (control >> 6 & 3) == 3;
             control_now = control;
             if (list == 1 || list == 3) { p += 8; continue; }
-            if (state_count == MOST_STATES) return;
-            s = &states[state_count++];
+            if (built->state_count == MOST_STATES) return;
+            s = &built->states[built->state_count++];
             s->isp = (p[1] & ~0x03c00000u) | (control & 15) << 22; /* the chip takes these from the control word */
             s->tsp = p[2]; s->tex = p[3];
             s->t = control & 8 ? texture(s->tex, s->tsp) : NULL;
@@ -765,10 +878,10 @@ static void draw_list(int list)
         if (type != 7) { p += 8; continue; }
         if (list == 1 || list == 3 || !s) { p += 16; continue; }
         if (control_now >> 29 == 5) { /* a sprite: a b c d, d's depth on their plane */
-            struct vertex *const q = &vertices[vertex_count];
+            struct vertex *const q = &built->vertices[built->vertex_count];
             int i;
             float d;
-            if (vertex_count + 4 > MOST_VERTICES) return;
+            if (built->vertex_count + 4 > MOST_VERTICES) return;
             for (i = 0; i < 4; i++) {
                 place(&q[i], f[1 + i * 3], f[2 + i * 3], i < 3 ? f[3 + i * 3] : 0);
                 if (i < 3) { q[i].u = half(p[13 + i] >> 16); q[i].v = half(p[13 + i] & 0xffff); }
@@ -781,9 +894,9 @@ static void draw_list(int list)
                 q[3].u = q[1].u + k1 * (q[0].u - q[1].u) + k2 * (q[2].u - q[1].u);
                 q[3].v = q[1].v + k1 * (q[0].v - q[1].v) + k2 * (q[2].v - q[1].v);
                 for (i = 0; i < 4; i++) shade(&q[i], s, face[0], face[1]);
-                triangle(vertex_count, 1, 2, s, 0, NULL, 0);
-                triangle(vertex_count, 2, 3, s, 0, NULL, 0);
-                vertex_count += 4;
+                triangle(built->vertex_count, 1, 2, s, 0, NULL, 0);
+                triangle(built->vertex_count, 2, 3, s, 0, NULL, 0);
+                built->vertex_count += 4;
             }
             p += 16;
             continue;
@@ -793,14 +906,14 @@ static void draw_list(int list)
             int n = 0, i, ended = 0;
             t.stride = t.textured && (color == 1 || volume) ? 16 : 8;
             while (p < end && !ended && p[0] >> 29 == 7) {
-                if (vertex_count + (uint32_t)n >= MOST_VERTICES) return;
-                place(&vertices[vertex_count + (uint32_t)n++], ((const float *)p)[1], ((const float *)p)[2], ((const float *)p)[3]);
+                if (built->vertex_count + (uint32_t)n >= MOST_VERTICES) return;
+                place(&built->vertices[built->vertex_count + (uint32_t)n++], ((const float *)p)[1], ((const float *)p)[2], ((const float *)p)[3]);
                 ended = p[0] >> 28 & 1;
                 p += t.stride;
             }
             if (!ended) continue; /* a strip without an end is none */
-            for (i = 0; i + 2 < n; i++) triangle(vertex_count + (uint32_t)i, 1, 2, s, (uint32_t)i & 1, &t, i);
-            vertex_count += (uint32_t)n;
+            for (i = 0; i + 2 < n; i++) triangle(built->vertex_count + (uint32_t)i, 1, 2, s, (uint32_t)i & 1, &t, i);
+            built->vertex_count += (uint32_t)n;
         }
     }
 }
@@ -810,13 +923,13 @@ static void to_bands(const struct tri *f)
     int n = f->top / BAND;
     const int last = (f->bottom - 1) / BAND;
     for (; n <= last; n++) {
-        if (bands[n].count == bands[n].room) {
-            const uint32_t room = bands[n].room ? bands[n].room * 2 : 2048;
-            const struct tri **const more = realloc(bands[n].at, room * sizeof *more);
+        if (built->bands[n].count == built->bands[n].room) {
+            const uint32_t room = built->bands[n].room ? built->bands[n].room * 2 : 2048;
+            const struct tri **const more = realloc(built->bands[n].at, room * sizeof *more);
             if (!more) return;
-            bands[n].at = more; bands[n].room = room;
+            built->bands[n].at = more; built->bands[n].room = room;
         }
-        bands[n].at[bands[n].count++] = f;
+        built->bands[n].at[built->bands[n].count++] = f;
     }
 }
 static int farther(const void *a, const void *b)
@@ -829,11 +942,11 @@ static void near_first(int kind)
 {
     static uint16_t order[MOST_TRIS];
     uint32_t at[1024] = {0}, i, sum = 0;
-    const uint32_t n = counts[kind];
+    const uint32_t n = built->counts[kind];
     for (i = 0; i < n; i++) at[1023 - (keys[kind][i] >> 21 & 1023)]++;
     for (i = 0; i < 1024; i++) { const uint32_t c = at[i]; at[i] = sum; sum += c; }
     for (i = 0; i < n; i++) order[at[1023 - (keys[kind][i] >> 21 & 1023)]++] = (uint16_t)i;
-    for (i = 0; i < n; i++) to_bands(&tris[kind][order[i]]);
+    for (i = 0; i < n; i++) to_bands(&built->tris[kind][order[i]]);
 }
 /* SA2_STRIPS=N: write down everything in picture N's lists */
 static void write_lists(void)
@@ -879,25 +992,32 @@ static uint32_t take_fine(const uint32_t **sorted, uint32_t count)
 {
     float pixels = 0;
     uint32_t i, k, first = count;
-    fine_count = 0;
-    memset(fine_in, 0, sizeof fine_in);
+    built->fine_count = 0;
+    memset(built->fine_in, 0, sizeof built->fine_in);
     if (!shot && os_zoom(W, H) != 2) return count;
     while (first && count - first < MOST_FINE) {
-        const struct tri *const t = &tris[BLEND][sorted[first - 1] - keys[BLEND]];
-        const struct vertex *const a = &vertices[t->a], *const b = a + t->b, *const c = a + t->c;
+        const struct tri *const t = &built->tris[BLEND][sorted[first - 1] - keys[BLEND]];
+        const struct vertex *const a = &built->vertices[t->a], *const b = a + t->b, *const c = a + t->c;
         if (a->z != b->z || a->z != c->z) break;
         pixels += 2 * fabsf((b->x - a->x) * (c->y - a->y) - (c->x - a->x) * (b->y - a->y));
         if (pixels > FINE_PIXELS) break;
         first--;
     }
-    fine_from = first < count ? vertices[tris[BLEND][sorted[first] - keys[BLEND]].a].z : 0;
+    /* a plain area gains nothing but finer edges, and a large one costs four times as much so */
+    while (first < count) {
+        const struct tri *const t = &built->tris[BLEND][sorted[first] - keys[BLEND]];
+        const struct vertex *const a = &built->vertices[t->a], *const b = a + t->b, *const c = a + t->c;
+        if (built->states[t->state].t || fabsf((b->x - a->x) * (c->y - a->y) - (c->x - a->x) * (b->y - a->y)) < W * H / 8) break;
+        first++;
+    }
+    built->fine_from = first < count ? built->vertices[built->tris[BLEND][sorted[first] - keys[BLEND]].a].z : 0;
     for (i = first; i < count; i++) {
-        const struct tri *const t = &tris[BLEND][sorted[i] - keys[BLEND]];
-        const struct vertex *const a = &vertices[t->a];
-        struct vertex *const v = fine[fine_count].v;
-        struct tri *const to = &fine[fine_count].t;
+        const struct tri *const t = &built->tris[BLEND][sorted[i] - keys[BLEND]];
+        const struct vertex *const a = &built->vertices[t->a];
+        struct vertex *const v = built->fine[built->fine_count].v;
+        struct tri *const to = &built->fine[built->fine_count].t;
         float top, bottom;
-        if (states[t->state].test < 6) fine_from = -1;
+        if (built->states[t->state].test < 6) built->fine_from = -1;
         v[0] = *a; v[1] = a[t->b]; v[2] = a[t->c];
         for (k = 0; k < 3; k++) { v[k].x *= 2; v[k].y *= 2; }
         top = least(v[0].y, least(v[1].y, v[2].y)); bottom = most(v[0].y, most(v[1].y, v[2].y));
@@ -905,24 +1025,82 @@ static uint32_t take_fine(const uint32_t **sorted, uint32_t count)
         to->a = 0; to->b = 1; to->c = 2;
         to->top = (int16_t)pixel_from(top, FINE_H); to->bottom = (int16_t)pixel_from(bottom, FINE_H);
         if (to->top >= to->bottom) continue;
-        for (k = (uint32_t)to->top / (BAND * 2); k <= (uint32_t)(to->bottom - 1) / (BAND * 2); k++) fine_in[k] = 1;
-        fine_count++;
+        for (k = (uint32_t)to->top / (BAND * 2); k <= (uint32_t)(to->bottom - 1) / (BAND * 2); k++) built->fine_in[k] = 1;
+        built->fine_count++;
     }
     return first;
 }
 
+static int under_way;
+static int counting;
+static uint32_t uneven; /* how much each wait differs from the one before, summed */
+static char note[2][12];
+static uint8_t graph[GRAPH]; /* half the rate each picture came at, the newest last */
+void pvr_counter(int on) { counting = on; }
+/* as they reach the screen, which is what the eye gets */
+static void count_shown(void)
+{
+    static uint64_t last, since;
+    static uint32_t count, longest;
+    const uint64_t at = os_us();
+    const uint32_t gap = at - last < 1000000 ? (uint32_t)(at - last) : 1000000;
+    const uint32_t high = gap ? (500000 + gap / 2) / gap : GRAPH_H;
+    { static uint32_t before; uneven += gap > before ? gap - before : before - gap; before = gap; }
+    last = at;
+    memmove(graph, graph + 1, GRAPH - 1);
+    graph[GRAPH - 1] = (uint8_t)(high > GRAPH_H ? GRAPH_H : high ? high : 1);
+    if (gap > longest) longest = gap;
+    count++;
+    if (at - since < 500000) return;
+    snprintf(note[0], sizeof note[0], "%u FPS%s", (unsigned)((count * 1000000ull + (at - since) / 2) / (at - since)) % 1000, counting == 2 ? " F" : "");
+    snprintf(note[1], sizeof note[1], "%u MS", (unsigned)(longest / 1000));
+    since = at; count = longest = 0;
+}
+/* one band, while there is time to help; 0: none is left to begin */
+int pvr_help(void)
+{
+    const int n = under_way && atomic_load(&next_band) < BANDS ? atomic_fetch_add(&next_band, 1) : BANDS;
+    if (n >= BANDS) return 0;
+    draw_slowly(n);
+    atomic_fetch_add(&bands_done, 1); /* the first thread waits for the last one in pvr_finish, so it need not be told */
+    return 1;
+}
+/* the picture under way is drawn to its end, and shown */
+void pvr_finish(void)
+{
+    if (!under_way) return;
+    draw_bands();
+    pthread_mutex_lock(&lock);
+    while (atomic_load(&bands_done) < BANDS) pthread_cond_wait(&finished, &lock);
+    pthread_mutex_unlock(&lock);
+    under_way = 0;
+    if (shot) os_show_end(shot, FINE_W, FINE_H); else os_show_end(picture, W, H);
+    count_shown();
+}
+void pvr_counts(uint32_t *unpacked, uint32_t *bytes, uint32_t *differ) { *unpacked = decoded; *bytes = texture_bytes; *differ = uneven; decoded = uneven = 0; }
+
+/* The lists are read here and now, textures too, so the game may go on writing to both. The other core begins with the drawing;
+ * pvr_finish, or the next picture, ends it */
 void pvr_draw(const struct pvr_frame *f)
 {
     static const uint32_t **far_first;
     uint32_t i;
+    int k;
     frame = f;
     now++;
-    if (!vertices) {
+    if (!far_first) {
         pthread_t t;
-        vertices = malloc(MOST_VERTICES * sizeof *vertices);
-        states = aligned_alloc(16, MOST_STATES * sizeof *states);
-        for (i = 0; i < 3; i++) { tris[i] = malloc(MOST_TRIS * sizeof **tris); keys[i] = malloc(MOST_TRIS * 4); }
-        fine = malloc(MOST_FINE * sizeof *fine);
+        mallopt(M_MMAP_THRESHOLD, 8 << 20); /* textures come and go: from the system each time, every page would be cleared anew */
+        mallopt(M_TRIM_THRESHOLD, 32 << 20);
+        for (k = 0; k < 2; k++) {
+            struct scene *const s = &scenes[k];
+            s->vertices = malloc(MOST_VERTICES * sizeof *s->vertices);
+            s->states = aligned_alloc(16, MOST_STATES * sizeof *s->states);
+            for (i = 0; i < 3; i++) s->tris[i] = malloc(MOST_TRIS * sizeof **s->tris);
+            s->fine = malloc(MOST_FINE * sizeof *s->fine);
+        }
+        for (i = 0; i < 3; i++) keys[i] = malloc(MOST_TRIS * 4);
+        if (getenv("SA2_SLOW")) slow = atoi(getenv("SA2_SLOW"));
         if (getenv("SA2_FINE_SHOTS")) shot = calloc(FINE_W * FINE_H, 4);
         far_first = malloc(MOST_TRIS * sizeof *far_first);
         for (i = 0; i < 1024; i++) { uint32_t b, r = 0; for (b = 0; b < 10; b++) r |= (i >> b & 1) << (2 * b); twist[i] = r; }
@@ -931,8 +1109,8 @@ void pvr_draw(const struct pvr_frame *f)
     }
     { static int at = -1; if (at < 0) at = getenv("SA2_STRIPS") ? atoi(getenv("SA2_STRIPS")) : 0; if (at && now == (uint32_t)at) write_lists(); }
     if (getenv("SA2_KEEP")) keep();
-    vertex_count = state_count = counts[0] = counts[1] = counts[2] = 0;
-    for (i = 0; i < BANDS; i++) bands[i].count = 0;
+    built->vertex_count = built->state_count = built->counts[0] = built->counts[1] = built->counts[2] = 0;
+    for (i = 0; i < BANDS; i++) built->bands[i].count = 0;
     fog_bgr = packed(f->fog_color & 0xffffff);
     fog_scale = (float)(f->fog_density >> 8 & 255) / 128.0f * ldexpf(1.0f, (int8_t)(f->fog_density & 255));
     draw_list(0);
@@ -940,20 +1118,24 @@ void pvr_draw(const struct pvr_frame *f)
     draw_list(2);
     near_first(SOLID);
     near_first(PUNCH);
-    for (i = 0; i < counts[BLEND]; i++) far_first[i] = &keys[BLEND][i];
-    qsort(far_first, counts[BLEND], sizeof *far_first, farther);
-    const uint32_t coarse = take_fine(far_first, counts[BLEND]);
-    for (i = 0; i < coarse; i++) to_bands(&tris[BLEND][far_first[i] - keys[BLEND]]);
+    for (i = 0; i < built->counts[BLEND]; i++) far_first[i] = &keys[BLEND][i];
+    qsort(far_first, built->counts[BLEND], sizeof *far_first, farther);
+    const uint32_t coarse = take_fine(far_first, built->counts[BLEND]);
+    for (i = 0; i < coarse; i++) to_bands(&built->tris[BLEND][far_first[i] - keys[BLEND]]);
+    built->back_color = f->back_color;
+    built->alpha_test = f->alpha_test;
+    memcpy(built->note, note, sizeof note);
+    memcpy(built->graph, graph, sizeof graph);
+    if (!counting) built->note[0][0] = 0;
+    pvr_finish(); /* the one before */
+    bury();
+    { struct scene *const s = built; built = drawn; drawn = s; }
     os_show_start(W, H);
+    under_way = 1;
     atomic_store(&bands_done, 0);
     atomic_store(&next_band, 0);
     pthread_mutex_lock(&lock);
     round_now++;
     pthread_cond_signal(&begin);
     pthread_mutex_unlock(&lock);
-    draw_bands();
-    pthread_mutex_lock(&lock);
-    while (atomic_load(&bands_done) < BANDS) pthread_cond_wait(&finished, &lock);
-    pthread_mutex_unlock(&lock);
-    if (shot) os_show_end(shot, FINE_W, FINE_H); else os_show_end(picture, W, H);
 }

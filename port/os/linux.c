@@ -1,6 +1,7 @@
 /* linux.c: memory, time, files, buttons and the screen. */
 #define _GNU_SOURCE
 #include "os.h"
+#include <arm_neon.h>
 #include <dirent.h>
 #include <errno.h>
 #include <execinfo.h>
@@ -57,7 +58,15 @@ void os_exit(int code)
     fflush(NULL);
     _exit(code);
 }
-int os_asked(void) { return __sync_fetch_and_and(&asked, 0); }
+int os_asked(void)
+{
+    /* held for a second, as each has uses of its own */
+    static uint64_t since;
+    if ((buttons & (B_SELECT | B_START)) != (B_SELECT | B_START)) since = 0;
+    else if (!since) since = os_us();
+    else if (os_us() - since > 1000000) return __sync_fetch_and_and(&asked, 0) | ASK_LEAVE;
+    return __sync_fetch_and_and(&asked, 0);
+}
 static void on_term(int s) { (void)s; __sync_fetch_and_or(&asked, ASK_END); }
 void os_again(void) { execl("/proc/self/exe", "sa2", (char *)NULL); os_exit(5); }
 
@@ -115,7 +124,6 @@ static void *read_pad(void *unused)
                 if (e.value) __sync_fetch_and_or(&buttons, keys[i].button);
                 else __sync_fetch_and_and(&buttons, ~(uint32_t)keys[i].button);
             }
-        if ((buttons & (B_SELECT | B_START)) == (B_SELECT | B_START)) __sync_fetch_and_or(&asked, ASK_LEAVE);
     }
     return NULL;
 }
@@ -151,7 +159,7 @@ static const char *card_folder(void)
     if (!folder) { folder = os_env("SA2_CARD"); if (!folder) folder = "saves"; mkdir(folder, 0755); }
     return folder;
 }
-static void card_path(char *path, size_t most, const char *name) { snprintf(path, most, "%s/%.12s", card_folder(), strchr(name, '/') || (name[0] == '.' && strcmp(name, ".chao")) ? "_" : name); }
+static void card_path(char *path, size_t most, const char *name) { snprintf(path, most, "%s/%.12s", card_folder(), strchr(name, '/') || (name[0] == '.' && strcmp(name, ".chao") && strcmp(name, ".speed")) ? "_" : name); }
 int os_card_name(int i, char *name, int most)
 {
     DIR *const d = opendir(card_folder());
@@ -303,7 +311,17 @@ void os_show_rows(const uint32_t *pixels, int w, int h, int from, int to)
         int x;
         if (screen_turned) in += w - 1;
         /* the whole row first, so that the screen's slow memory is written once and in order */
-        if (by == 2) for (x = 0; x < w; x++, in += step, out += 2) out[0] = out[1] = *in | 0xff000000u;
+        if (by == 2 && !(w & 3)) {
+            const uint32x4_t solid = vdupq_n_u32(0xff000000u);
+            in = pixels + y * w;
+            for (x = 0; x < w; x += 4, out += 8) {
+                uint32x4_t v = vorrq_u32(vld1q_u32(screen_turned ? in + w - 4 - x : in + x), solid);
+                uint32x4x2_t two;
+                if (screen_turned) { v = vrev64q_u32(v); v = vcombine_u32(vget_high_u32(v), vget_low_u32(v)); }
+                two = vzipq_u32(v, v);
+                vst1q_u32(out, two.val[0]); vst1q_u32(out + 4, two.val[1]);
+            }
+        } else if (by == 2) for (x = 0; x < w; x++, in += step, out += 2) out[0] = out[1] = *in | 0xff000000u;
         else for (x = 0; x < w; x++, in += step) for (i = 0; i < by; i++) *out++ = *in | 0xff000000u;
         for (i = 0; i < by; i++) memcpy(page + (row + i * step) * screen_stride + left * 4, line, (size_t)w * by * 4);
     }

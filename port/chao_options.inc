@@ -19,13 +19,15 @@ static void options_read(void)
     if (os_env("SA2_RINGS")) options.rings = atoi(os_env("SA2_RINGS")); /* for tests */
 }
 
-enum { FASTER, AGELESS, EDITOR, WHOSE, LEVELS, HAPPY = LEVELS + SHOWN, GROW, SHAPE, COLOR, JEWEL, HAT, MEDAL, PART_ALL, PARTS, EGG_COLOR = PARTS + CHAO_PART_SLOTS, EGG_JEWEL, EGG_LAY, RINGS, SHOP, RANK = SHOP + 7, PRIZE, START_FIGHT, THINGS };
-static const struct { const char *name; Uint8 n, rows[10]; } pages[] = {
+enum { FASTER, AGELESS, EDITOR, WHOSE, LEVELS, HAPPY = LEVELS + SHOWN, GROW, SHAPE, COLOR, JEWEL, HAT, MEDAL, PART_ALL, PARTS, EGG_COLOR = PARTS + CHAO_PART_SLOTS, EGG_JEWEL, EGG_LAY, RINGS, SHOP, SELL = SHOP + 9, RANK, PRIZE, START_FIGHT, EYES, MOUTH, GRADES, LETTERS = GRADES + SHOWN, THINGS = LETTERS + 7 };
+static const struct { const char *name; Uint8 n, rows[12]; } pages[] = {
     { "Chao options", 3, { FASTER, AGELESS, EDITOR } },
-    { "Black Market", 8, { RINGS, SHOP, SHOP + 1, SHOP + 2, SHOP + 3, SHOP + 4, SHOP + 5, SHOP + 6 } },
+    { "Black Market", 11, { RINGS, SHOP, SHOP + 1, SHOP + 2, SHOP + 3, SHOP + 4, SHOP + 5, SHOP + 6, SHOP + 7, SHOP + 8, SELL } },
     { "Chao Karate", 4, { WHOSE, RANK, PRIZE, START_FIGHT } },
     { "Skills", 8, { WHOSE, LEVELS, LEVELS + 1, LEVELS + 2, LEVELS + 3, LEVELS + 4, HAPPY, GROW } },
-    { "Looks", 6, { WHOSE, SHAPE, COLOR, JEWEL, HAT, MEDAL } },
+    { "Grades", 6, { WHOSE, GRADES, GRADES + 1, GRADES + 2, GRADES + 3, GRADES + 4 } },
+    { "Name", 8, { WHOSE, LETTERS, LETTERS + 1, LETTERS + 2, LETTERS + 3, LETTERS + 4, LETTERS + 5, LETTERS + 6 } },
+    { "Looks", 8, { WHOSE, SHAPE, COLOR, JEWEL, EYES, MOUTH, HAT, MEDAL } },
     { "Animal parts", 10, { WHOSE, PART_ALL, PARTS, PARTS + 1, PARTS + 2, PARTS + 3, PARTS + 4, PARTS + 5, PARTS + 6, PARTS + 7 } },
     { "New egg", 3, { EGG_COLOR, EGG_JEWEL, EGG_LAY } },
 };
@@ -96,6 +98,36 @@ static void text(Float x, Float y, const char *s, Uint32 color);
 static const char *number(int value);
 #include "chao_market.inc"
 #include "chao_karate.inc"
+/* the points a level is worth go by the grade; the bars and levels do not */
+static void set_grade(struct chao_parameters *p, int i, int grade)
+{
+    struct skill s;
+    int n;
+    get(p, i, &s);
+    s.grade = grade;
+    for (s.points = n = 0; n < s.level; n++) s.points += per_level(grade);
+    if (s.points > POINTS_TOP) s.points = POINTS_TOP;
+    put(p, i, &s);
+}
+/* a name's letters are the font's codes, ASCII less 32; the first 0 ends it */
+static const char alphabet[] = " ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!?-.&'";
+static void turn_letter(char *at, int by)
+{
+    const int n = sizeof alphabet - 1;
+    int i, now = 0;
+    for (i = 0; i < n; i++) if (alphabet[i] - ' ' == *at) now = i;
+    *at = (char)(alphabet[turned(now, by, n)] - ' ');
+}
+static void end_name(void)
+{
+    int i;
+    if (!edited) return;
+    for (i = 1; i < 8; i++) if (!of(edited)->name[i - 1]) of(edited)->name[i] = 0;
+}
+/* a dark Chao's eyes and a Chaos Chao's whole face go by the shape */
+static int own_mouth(const struct chao_parameters *p) { return p->type < CHAO_CHAOS; }
+static int own_eyes(const struct chao_parameters *p) { return own_mouth(p) && (p->type == CHAO_CHILD || (p->type - CHAO_NORMAL_ADULT) % 3 != 2); }
+enum { EYE_KINDS = CHAO_EYE_CHAOS, MOUTH_KINDS = 13 };
 static int has_part(const struct chao_parameters *p, int kind, int slot)
 {
     return kind == CHAO_NO_PART || (p->type == CHAO_CHILD ? chao_child_has_animal_part(kind, slot) : chao_adult_has_animal_part(kind, slot));
@@ -119,6 +151,7 @@ static void change(int what, int by, int press)
     case EGG_LAY: if (press) lay_egg(); return;
     case RANK: rank = turned(rank, by, options.beaten < RANKS ? options.beaten + 1 : RANKS); return;
     }
+    if (what == SELL) { if (press && port_buttons & DO) sell(); return; }
     if (what >= SHOP && what < SHOP + SHELVES) { if (press && port_buttons & DO) buy(what - SHOP); return; }
     if (!p) return;
     if (what >= LEVELS && what < HAPPY) {
@@ -127,6 +160,13 @@ static void change(int what, int by, int press)
         set_level(p, what - LEVELS, s.level + (held_for > 90 ? by * 5 : by));
         return;
     }
+    if (what >= GRADES && what < LETTERS) {
+        struct skill s;
+        get(p, what - GRADES, &s);
+        set_grade(p, what - GRADES, turned(s.grade, by, GRADE_S + 1));
+        return;
+    }
+    if (what >= LETTERS) { turn_letter(&p->name[what - LETTERS], by); return; }
     if (what >= PARTS && what < PARTS + CHAO_PART_SLOTS) {
         const int slot = what - PARTS;
         kind = p->animal_parts[slot];
@@ -135,7 +175,9 @@ static void change(int what, int by, int press)
         return;
     }
     switch (what) {
-    case WHOSE: edited = neighbor(edited, by); return;
+    case EYES: if (own_eyes(p)) { p->eye = (Sint8)turned(p->eye, by, EYE_KINDS); chao_face_init(edited); } return;
+    case MOUTH: if (own_mouth(p)) { p->mouth = (Sint8)turned(p->mouth, by, MOUTH_KINDS); chao_face_init(edited); } return;
+    case WHOSE: end_name(); edited = neighbor(edited, by); return;
     case PART_ALL:
         do all_kind = next_kind(all_kind, by); while (all_kind != CHAO_NO_PART && !*animals[all_kind]);
         for (i = 0; i < CHAO_PART_SLOTS; i++) chao_set_animal_part(edited, i, has_part(p, all_kind, i) ? all_kind : CHAO_NO_PART);
@@ -168,6 +210,7 @@ static int has_page(int n)
 }
 static void turn_page(int by)
 {
+    end_name();
     do page = turned(page, by, PAGES); while (!has_page(page));
     row = page == MARKET_PAGE; laid = 0; short_of = -1;
 }
@@ -194,7 +237,7 @@ static void options_step(void)
     if (!edited || !still_there(edited)) edited = nearest();
     if (!has_page(page)) page = row = 0;
     if (press & (BACK | SELECT)) {
-        menu = 0; closing = 1;
+        end_name(); menu = 0; closing = 1;
         options_write();
         return;
     }
@@ -240,7 +283,9 @@ static const char *shape_name(int type)
 static void options_draw(void)
 {
     static const char *const label[THINGS] = { "Faster skills", "No old age", "Chao editor", "Chao", "Swim", "Fly", "Run", "Power", "Stamina", "Happiness", "Grow up",
-        "Shape", "Color", "Jewel", "Hat", "Medal", "All of", "Arms", "Ears", "Forehead", "Horns", "Legs", "Tail", "Wings", "Face", "Color", "Jewel", "Lay the egg", "Your rings", "", "", "", "", "", "", "", "Opponent", "Prize", "Fight" };
+        "Shape", "Color", "Jewel", "Hat", "Medal", "All of", "Arms", "Ears", "Forehead", "Horns", "Legs", "Tail", "Wings", "Face", "Color", "Jewel", "Lay the egg", "Your rings", "", "", "", "", "", "", "", "", "", "Sell", "Opponent", "Prize", "Fight",
+        "Eyes", "Mouth", "Swim", "Fly", "Run", "Power", "Stamina", "Letter 1", "Letter 2", "Letter 3", "Letter 4", "Letter 5", "Letter 6", "Letter 7" };
+    static const char *const grade_name[] = { "E", "D", "C", "B", "A", "S" };
     static const char *const often[4] = { "Off", "x2", "x5", "x10" };
     const int n = pages[page].n, before = alpha;
     const Float tall = 90 + n * 26;
@@ -287,8 +332,18 @@ static void options_draw(void)
         case RANK: value = ranks[rank].name; break;
         case PRIZE: value = number(ranks[rank].prize * 10); break;
         case START_FIGHT: value = "Press A"; break;
+        case EYES: value = own_eyes(p) ? number(p->eye) : "By shape"; break;
+        case MOUTH: value = own_mouth(p) ? number(p->mouth) : "By shape"; break;
+        case SELL: {
+            struct thing t;
+            if (!held_thing(&t)) { value = "Hold one"; break; }
+            text(110, y, t.kind == 255 ? "Fruit" : thing_name(&t), 0xffffffff);
+            text(346, y, number(t.price), i == row ? YELLOW : 0xffffffff);
+            break; }
         default:
-            if (what >= SHOP) value = price(what - SHOP);
+            if (what >= LETTERS) { const Uint8 code = (Uint8)p->name[what - LETTERS]; if (code) letter(238, y, code, i == row ? YELLOW : 0xffffffff); else value = "_"; }
+            else if (what >= GRADES) { struct skill k; get(of(edited), what - GRADES, &k); value = grade_name[k.grade]; }
+            else if (what >= SHOP) value = price(what - SHOP);
             else if (what >= PARTS) { const int kind = p->animal_parts[what - PARTS]; value = kind < 0 || kind >= ANIMAL_KINDS ? "None" : animals[kind]; }
             else { struct skill k; get(of(edited), what - LEVELS, &k); value = number(k.level); }
         }

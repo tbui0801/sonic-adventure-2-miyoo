@@ -3,7 +3,8 @@
 #define PORT_CHAO_FILE_H
 struct chao_file {
     unsigned char mark, faster, ageless, editor; /* mark: 'C' */
-    unsigned char beaten, sold, spare[2];        /* karate's ranks won; a bit for each thing bought of this stock */
+    unsigned char beaten, spare; /* karate's ranks won */
+    unsigned short sold;         /* a bit for each thing bought of this stock */
     int rings;
     unsigned stock; /* the market's shelves are drawn from it: a stage cleared counts it on */
 };
