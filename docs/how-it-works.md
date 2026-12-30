@@ -43,6 +43,13 @@ An uneven 30 looks worse than a steady one. The game first moved by however much
 
 In a test of Sand Ocean in the emulator, the step size changed on 47% of pictures before and 1% after.
 
+Each picture is also shown one screen refresh (17 ms) later than it could be. Before that, one core often had nothing to do while the other worked out the next step, and a picture that took slightly too long missed its turn. Now there is always work for both, and time to spare. On a real Mini Plus, over the same City Escape ride:
+
+| | Before | After |
+|---|---|---|
+| Average | 25.3 a second | 29.7 |
+| Slowest second | 17.8 | 26.0 |
+
 ## Finding your way around
 
 | Folder | What is in it |

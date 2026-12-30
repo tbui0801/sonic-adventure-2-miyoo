@@ -29,7 +29,7 @@ void audio_start(void);
 #define BLANK 16683
 static struct { Uint8 count, fast, smooth; } speed = {0, 0, 0}; /* kept beside the saves, in .speed */
 int port_overlap;
-static unsigned waited_us;
+static unsigned waited_us, late; /* late: pictures that stood for more than two sixtieths */
 static void speed_load(void)
 {
     static int once;
@@ -62,35 +62,39 @@ void port_speed_buttons(unsigned held, int taken)
 void port_rate(void) { speed_load(); pvr_smooth(speed.smooth); pvr_counter(speed.count ? 1 + speed.fast : 0); }
 /* How many sixtieths of a second a picture of play stands for. The game reckons it from the console's timers, where the graphics chip draws
  * beside the processor; here the drawing is part of the wait, and it came out a third too fast. So: what the clock says, at most 4.
- * The usual pace is even: a picture every two sixtieths, shown on the beat, as unequal ones look jumpy even where there are more of them.
- * What does not fit runs on beside the game's next step, and a picture that comes half a sixtieth late or more stands for three. */
+ * The usual pace is even: a picture every two sixtieths, as unequal ones look jumpy even where there are more of them. The game's step begins on a
+ * beat. Its picture is not shown on the next one but a sixtieth later (SA2_LATER, in hundredths of one): so the cores always have the next step to
+ * work on while the last ones of a picture's bands are drawn, and one that takes a little longer is still in time. A step that begins too late for
+ * that stands for three sixtieths, and its picture is shown as much later. */
 static int even_steps(void)
 {
     static uint64_t beat;
-    static int on_beat, refreshes; /* the last picture was shown on the beat; for so many yet: the screen has made one wait */
+    static int refreshes; /* for so many pictures yet: the screen has made one wait */
+    static int later = -1;
     uint64_t now = os_game_us();
     int n = 2;
-    if (!beat || now > beat + 500000 || now + 100000 < beat) { pvr_finish(); beat = os_game_us(); return 2; } /* after a pause or a load */
-    beat += 2 * BLANK;
-    if (on_beat && !os_env("SA2_LOOSE")) {
-        /* the beat keeps a third of a refresh ahead of the screen's own; on its edge, pictures fall now before it and now behind */
-        const int before = (int)os_turn_us(), off = (before - BLANK / 3) / 8;
-        if (before > 2000) refreshes = 60; else if (refreshes) refreshes--;
-        if (refreshes) beat = (uint64_t)((int64_t)beat + (off > 500 ? 500 : off < -500 ? -500 : off));
+    if (later < 0) later = BLANK / 100 * (os_env("SA2_LATER") ? atoi(os_env("SA2_LATER")) : 100);
+    if (!beat || now > beat + 500000 || now + 100000 < beat) { pvr_finish(); beat = now = os_game_us(); } /* after a pause or a load */
+    else {
+        const int before = os_turn_us(); /* how long the screen's refresh was after a picture shown in time */
+        beat += 2 * BLANK;
+        if (before >= 0 && !os_env("SA2_LOOSE")) {
+            /* the beat keeps a third of a refresh ahead of the screen's own; on its edge, pictures fall now before it and now behind */
+            const int off = (before - BLANK / 3) / 8;
+            if (before > 2000) refreshes = 60; else if (refreshes) refreshes--;
+            if (refreshes) beat = (uint64_t)((int64_t)beat + (off > 500 ? 500 : off < -500 ? -500 : off));
+        }
+        while (now < beat && pvr_help()) now = os_game_us();
+        if (now < beat) {
+            const uint64_t from = os_us();
+            while ((now = os_game_us()) < beat) os_sleep_us((uint32_t)(beat - now));
+            waited_us += (unsigned)(os_us() - from);
+        }
+        while (n < 4 && now > beat + BLANK * 3 / 4) { n++; beat += BLANK; }
+        while (now > beat + BLANK) beat += BLANK;
+        late += n > 2;
     }
-    on_beat = 0;
-    while (now < beat && pvr_help()) now = os_game_us();
-    if (now < beat) {
-        const uint64_t from = os_us();
-        while ((now = os_game_us()) < beat) os_sleep_us((uint32_t)(beat - now));
-        waited_us += (unsigned)(os_us() - from);
-        pvr_finish();
-        on_beat = 1;
-        return 2;
-    }
-    if (!pvr_help()) pvr_finish();
-    while (n < 4 && now > beat + BLANK / 2) { n++; beat += BLANK; }
-    while (now > beat + BLANK) beat += BLANK;
+    os_show_at(os_us() + (beat + 2 * BLANK + (unsigned)later - now));
     return n;
 }
 int port_steps(void)
@@ -140,6 +144,7 @@ int main(void)
     unsigned most = 0, steps = 0;
     while (limit && *limit >= '0' && *limit <= '9') most = most * 10 + (unsigned)(*limit++ - '0');
     os_start();
+    os_watch_thread(0);
     const int back = os_state_load();
     if (back) hardware_restored();
     hardware_start();
@@ -227,6 +232,13 @@ int main(void)
             /* the renderer's part may run inside or outside the busy part, so it is given on its own */
             os_log("speed: %.1f pictures a second; busy %.1f ms a picture, worst %.1f; renderer %.1f ms", (pictures - pictures_then) * 1e6 / (double)(now - last), busy / 60e3, worst / 1e3, draw_us / 60e3);
             { uint32_t unpacked, bytes, differ; pvr_counts(&unpacked, &bytes, &differ); os_log("textures: %u unpacked, %u KB held; waits differ by %.1f ms", (unsigned)unpacked, (unsigned)(bytes / 1024), differ / 60e3); }
+            { /* what each core worked; 33 ms of each are there for a picture */
+                static uint32_t before[2];
+                const uint32_t a = os_thread_us(0), b = os_thread_us(1);
+                os_log("cores: %.1f and %.1f ms a picture; %u late", (a - before[0]) / 60e3, (b - before[1]) / 60e3, late);
+                before[0] = a; before[1] = b; late = 0;
+                if (steps == 120) os_profile_again(); /* the loading is not of interest */
+            }
             last = now; busy = worst = draw_us = 0; pictures_then = pictures;
             const struct task_work *w = player_work[0];
             os_log("step %u, picture %u, stage steps %u, mini event %d, clock %d:%02d stopped %d, %d steps a picture, mode %d, at %d %d %d", steps, pictures, (unsigned)game_state.steps,

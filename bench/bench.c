@@ -18,7 +18,18 @@ void os_show_start(int w, int h) { (void)w; (void)h; }
 int os_zoom(int w, int h) { (void)h; return getenv("COARSE") ? 0 : 640 / w; }
 /* what the screen would show, 640x480; a sum of it tells whether two builds draw the same */
 static uint32_t panel[640 * 480];
-void os_show_rows(const uint32_t *p, int w, int h, int from, int to) { int y, x, z = 640 / w; (void)h; for (y = from * z; y < to * z; y++) for (x = 0; x < 640; x++) panel[y * 640 + x] = p[y / z * w + x / z]; }
+void os_show_rows(const uint32_t *p, int w, int h, int from, int to)
+{
+    const int z = 640 / w;
+    int y, x;
+    (void)h;
+    for (y = from; y < to; y++) {
+        const uint32_t *const in = p + y * w;
+        uint32_t *const out = panel + y * z * 640;
+        if (z == 1) memcpy(out, in, 640 * 4);
+        else { for (x = 0; x < w; x++) out[x * 2] = out[x * 2 + 1] = in[x]; memcpy(out + 640, out, 640 * 4); }
+    }
+}
 void os_show_end(const uint32_t *p, int w, int h) { os_show(p, w, h); }
 void os_log(const char *f, ...) { va_list a; va_start(a, f); vfprintf(stderr, f, a); va_end(a); fputc('\n', stderr); }
 const char *os_env(const char *n) { return getenv(n); }

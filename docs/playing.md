@@ -39,7 +39,7 @@ SELECT shows a small graph in the corner. Both of these were taken on a real Min
 - Green is 26 or more, yellow is in between, red is under 20. The line marks 30.
 - The steady setting aims for an even 30. The fast one, marked **F**, shows as many as it can, but less evenly.
 
-On a real Mini Plus, City Escape ran at 24 to 30, Sand Ocean at 28 to 30, and Iron Gate at 30. The busiest second in City Escape fell to about 18.
+On a real Mini Plus, City Escape, Sand Ocean and Iron Gate hold 30 nearly all the time. The slowest second in a full City Escape ride was 26.
 
 ## Smoother edges
 
@@ -50,7 +50,7 @@ From left to right: off, soft, edges.
 ![Sonic, three ways](images/smoothing-sonic.png)
 ![Eggman, three ways](images/smoothing-eggman.png)
 
-In the emulator, soft adds about 4% to the drawing work and edges about 7%. The cost on a real Miyoo has not been measured yet.
+On a real Mini Plus, City Escape still held 30 with edges on, though both cores worked about 14% more. Soft has not been measured there.
 
 ## What works
 

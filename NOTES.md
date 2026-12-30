@@ -54,8 +54,15 @@ the busiest core: first renderer 51.4 million a picture, now 11.8 (21 over both 
 to row in `fill`. Left to try: half-size texels (16 bits), less detail in heavy scenes. Compiler flags (-O3, unrolling, tuning) give 4% at most.
 - In stages the other core draws while the game works out the next picture (`port_overlap`, `pvr_draw` begins, `pvr_finish` ends and shows). There are two
   `struct scene`s; textures are read when the lists are, and a dropped one is only freed once no picture can use it (`bury`). Menus and cutscenes end each picture at once.
-- The pace (`even_steps`): a picture every two sixtieths, on a beat; three where one is half a sixtieth late. The old way (R + SELECT, "F" in the counter) changed its
-  step on 47% of the pictures of Sand Ocean in qemu, the even one on 1%. That, more than the rate, was what looked jumpy.
+- The pace (`even_steps`): a step every two sixtieths, on a beat; its picture goes on the screen a sixtieth after the next beat (`os_show_at`, `SA2_LATER` in
+  hundredths), so the cores overlap. Shown on the beat itself, as before, the other core stood idle while the game thought: on the user's Miyoo each core worked 23 of the 33 ms
+  and yet up to 45 of 60 pictures were late. The demo ride went from 25.3 to 29.7 a second. Whichever core ends the last band hands the picture on (`done` in pvr.c). Where the page
+  is not free yet, bands are drawn first and shown after; both cores may then wait for it, so its end is a broadcast (a signal froze the game, on the device only).
+  The old way (R + SELECT, "F") changed its step on 47% of the pictures of Sand Ocean in qemu, the even one on 1%.
+- `SA2_PROFILE=1` logs where both threads are every 3 ms or so of their time; `tools/profile.py LOG FOLDER stg13` in the container names the functions. The log's `cores:` line is each core's
+  work a picture and the late ones. On the device solid triangles take 36 and 52% of the cores, spread evenly over the code: no slow-memory spot. NEON's reciprocal estimate was slower
+  than the division, and 7% fewer instructions in `fill` gave 1% in time: measure there, not in qemu.
+- Seen once on the device, with SA2_PROFILE=1: frozen before "game started". 72 starts after that were fine. A game that does not end within 4 s of SIGTERM now logs its stack.
 - A scene's new textures cost 42 million instructions before, 11 now (rows at a time); over 20 MB only the longest unseen go, where all but the last pictures' did.
 - SELECT: the counter, a graph of the last 64 pictures as they came on the screen, and the longest wait of the last half second. Kept in `saves/.speed`. `SA2_RATE=1`, `SA2_FAST=1` for tests.
 - To test the pace as on a slower machine use `SA2_SLOW=N` (everything drawn N times) on two whole cores: docker's `--cpus` stops and starts the program, and

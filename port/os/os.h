@@ -25,6 +25,10 @@ void os_sleep_us(uint32_t us);
 void os_wait_blank(void);
 void os_blanks(void (*blank)(void));
 uint32_t os_buttons(void);
+/* the processor time of the game's thread (0) and the other core's (1), for the log and SA2_PROFILE */
+void os_watch_thread(int which);
+uint32_t os_thread_us(int which);
+void os_profile_again(void);
 /* what the player or the system asks for, once each: leave (SELECT and START), leave for the Game Switcher and keep the place (MENU), keep the place
  * for the sleep that comes (POWER), end now (SIGTERM) */
 enum { ASK_LEAVE = 1, ASK_SWITCH = 2, ASK_SLEEP = 4, ASK_END = 8 };
@@ -65,7 +69,10 @@ int os_zoom(int w, int h); /* how many times the screen holds such a picture; 0 
 void os_show_start(int w, int h);
 void os_show_rows(const uint32_t *pixels, int w, int h, int from, int to);
 void os_show_end(const uint32_t *pixels, int w, int h);
-uint32_t os_turn_us(void); /* how long the last picture waited for the screen's refresh */
+void os_show_at(uint64_t us); /* the next picture that starts is to be on the screen at the first refresh after this; else as soon as it is done */
+int os_turn_us(void); /* how long the refresh was in coming after that, once for each picture that was in time; else -1 */
+int os_page_busy(void); /* the page to draw on is on the screen yet, */
+void os_page_wait(void); /* till it is not */
 void pvr_shown(void); /* from there: it is on the screen */
 
 /* pvr.c: the graphics chip */

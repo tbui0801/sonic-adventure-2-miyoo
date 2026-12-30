@@ -10,6 +10,7 @@
 #include <linux/input.h>
 #include <pthread.h>
 #include <signal.h>
+#include <stdatomic.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -53,8 +54,56 @@ void os_sleep_us(uint32_t us)
     struct timespec t = {us / 1000000u, (long)(us % 1000000u) * 1000};
     nanosleep(&t, NULL);
 }
+/* ---- where the time goes ---- */
+/* thread 0 is the game's, 1 the other core's. SA2_PROFILE=1, for tests: the place in the program at every tick of the processor time of each, to
+ * the log at the end; tools/profile.py counts them. Unlike instructions counted in qemu, these know of slow memory. */
+#define SAMPLES 40000
+static clockid_t thread_clock[2];
+static uint32_t *samples;
+static atomic_int sample_count;
+static void on_sample(int s, siginfo_t *info, void *context)
+{
+    const int n = atomic_fetch_add(&sample_count, 1);
+    (void)s;
+    if (n < SAMPLES) samples[n] = (uint32_t)((ucontext_t *)context)->uc_mcontext.arm_pc << 1 | (uint32_t)info->si_value.sival_int;
+}
+void os_watch_thread(int which)
+{
+    pthread_getcpuclockid(pthread_self(), &thread_clock[which]);
+    if (!getenv("SA2_PROFILE")) return;
+    if (!samples) {
+        struct sigaction a = {.sa_sigaction = on_sample, .sa_flags = SA_SIGINFO | SA_RESTART};
+        samples = calloc(SAMPLES, 4);
+        sigaction(SIGPROF, &a, NULL);
+    }
+    struct sigevent e = {.sigev_notify = SIGEV_THREAD_ID, .sigev_signo = SIGPROF, .sigev_value.sival_int = which};
+    const struct itimerspec every = {{0, 3000000}, {0, 3000000}};
+    int t; /* the kernel's own calls: the Miyoo's C library has these elsewhere */
+    e._sigev_un._tid = (pid_t)syscall(SYS_gettid);
+    if (syscall(SYS_timer_create, CLOCK_THREAD_CPUTIME_ID, &e, &t) || syscall(SYS_timer_settime, t, 0, &every, NULL)) os_log("no profile: %s", strerror(errno));
+}
+uint32_t os_thread_us(int which)
+{
+    struct timespec t;
+    if (!thread_clock[which] || clock_gettime(thread_clock[which], &t)) return 0;
+    return (uint32_t)t.tv_sec * 1000000u + (uint32_t)t.tv_nsec / 1000u;
+}
+void os_profile_again(void) { atomic_store(&sample_count, 0); }
+static void write_profile(void)
+{
+    int i, n = atomic_load(&sample_count);
+    char line[200], name[128];
+    FILE *const maps = samples ? fopen("/proc/self/maps", "r") : NULL;
+    if (!samples) return;
+    if (n > SAMPLES) n = SAMPLES;
+    while (maps && fgets(line, sizeof line, maps)) if (strstr(line, "r-xp") && sscanf(line, "%*s %*s %*s %*s %*s %127s", name) == 1) fprintf(stderr, "MAP %s", line);
+    for (i = 0; i < n; i++) fprintf(stderr, "%s%x", i % 16 ? " " : "\nPC ", (unsigned)samples[i]);
+    fputc('\n', stderr);
+}
+
 void os_exit(int code)
 {
+    write_profile();
     fflush(NULL);
     _exit(code);
 }
@@ -64,10 +113,11 @@ int os_asked(void)
     static uint64_t since;
     if ((buttons & (B_SELECT | B_START)) != (B_SELECT | B_START)) since = 0;
     else if (!since) since = os_us();
-    else if (os_us() - since > 1000000) return __sync_fetch_and_and(&asked, 0) | ASK_LEAVE;
-    return __sync_fetch_and_and(&asked, 0);
+    else if (os_us() - since > 1000000) { alarm(0); return __sync_fetch_and_and(&asked, 0) | ASK_LEAVE; }
+    { const int all = __sync_fetch_and_and(&asked, 0); if (all & ASK_END) alarm(0); return all; }
 }
-static void on_term(int s) { (void)s; __sync_fetch_and_or(&asked, ASK_END); }
+/* one that is stuck does not end by itself: after four seconds it tells where it stands, as a crash does */
+static void on_term(int s) { (void)s; __sync_fetch_and_or(&asked, ASK_END); alarm(4); }
 void os_again(void) { execl("/proc/self/exe", "sa2", (char *)NULL); os_exit(5); }
 
 /* say where it stopped; tools/where_crash.sh turns the addresses into source lines */
@@ -290,7 +340,9 @@ static void open_screen(void)
 static pthread_mutex_t turn_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t turn_begin = PTHREAD_COND_INITIALIZER, turn_done = PTHREAD_COND_INITIALIZER;
 static int turning, refresh = -1; /* refresh: SA2_REFRESH=16700, for tests: without a screen, one that takes pages every so many us */
-static volatile uint32_t turn_us;
+static volatile int turn_us = -1;
+static uint64_t next_due, page_due, turn_due; /* when a picture is to be shown: the coming one's, the one's under way, the turner's; 0: at once */
+void os_show_at(uint64_t us) { next_due = us; }
 static void *turner(void *unused)
 {
     (void)unused;
@@ -298,17 +350,20 @@ static void *turner(void *unused)
     for (;;) {
         while (!turning) pthread_cond_wait(&turn_begin, &turn_lock);
         pthread_mutex_unlock(&turn_lock);
-        const uint64_t from = os_us();
+        uint64_t from = os_us();
+        const int early = turn_due && from < turn_due;
+        while (from < turn_due) { os_sleep_us((uint32_t)(turn_due - from)); from = os_us(); }
         if (screen >= 0) ioctl(screen, FBIOPAN_DISPLAY, &screen_info);
-        else os_sleep_us((uint32_t)refresh - (uint32_t)(from % (uint32_t)refresh));
-        turn_us = (uint32_t)(os_us() - from);
+        else if (refresh) os_sleep_us((uint32_t)refresh - (uint32_t)(from % (uint32_t)refresh));
+        if (early) turn_us = (int)(os_us() - from);
         pvr_shown();
         pthread_mutex_lock(&turn_lock);
         turning = 0;
-        pthread_cond_signal(&turn_done);
+        pthread_cond_broadcast(&turn_done); /* both cores may wait for the page */
     }
     return NULL;
 }
+/* till the page last shown is on the screen, and the other one free */
 static void turn_wait(void)
 {
     pthread_mutex_lock(&turn_lock);
@@ -319,8 +374,9 @@ static void turn_page(void)
 {
     static int started;
     if (refresh < 0) refresh = os_env("SA2_REFRESH") ? atoi(os_env("SA2_REFRESH")) : 0;
-    if (screen < 0 && !refresh) { pvr_shown(); return; }
+    if (screen < 0 && !refresh && !page_due) { pvr_shown(); return; }
     turn_wait();
+    turn_due = page_due;
     if (screen >= 0) screen_info.yoffset = (uint32_t)(screen_page * screen_h);
     if (!started) { pthread_t t; started = 1; pthread_create(&t, NULL, turner, NULL); pthread_detach(t); }
     pthread_mutex_lock(&turn_lock);
@@ -328,7 +384,9 @@ static void turn_page(void)
     pthread_cond_signal(&turn_begin);
     pthread_mutex_unlock(&turn_lock);
 }
-uint32_t os_turn_us(void) { return turn_us; }
+int os_turn_us(void) { return __sync_lock_test_and_set(&turn_us, -1); }
+int os_page_busy(void) { return __atomic_load_n(&turning, __ATOMIC_ACQUIRE); }
+void os_page_wait(void) { turn_wait(); }
 
 static uint8_t *page;
 static int zoom; /* for the size given at the start; rows may come finer than that */
@@ -336,7 +394,9 @@ int os_zoom(int w, int h) { return screen < 0 ? 0 : screen_w / w < screen_h / h 
 static int start_w;
 void os_show_start(int w, int h)
 {
-    turn_wait();
+    page_due = next_due;
+    next_due = 0;
+    if (screen_pages < 2) turn_wait();
     if (screen < 0) return;
     zoom = os_zoom(w, h);
     start_w = w;
@@ -539,6 +599,7 @@ void os_start(void)
     sigaction(SIGTRAP, &action, NULL);
     sigaction(SIGFPE, &action, NULL);
     sigaction(SIGABRT, &action, NULL);
+    sigaction(SIGALRM, &action, NULL);
     signal(SIGTERM, on_term);
     setvbuf(stderr, NULL, _IOLBF, 0);
     /* the console sees its memory at three addresses */

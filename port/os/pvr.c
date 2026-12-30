@@ -324,6 +324,14 @@ static inline uint8x8_t mix(uint8x8_t a, uint8x8_t fa, uint8x8_t b, uint8x8_t fb
     if (adds) v_ = vqaddq_s16(v_, vmlaq_lane_s16(vdupq_lane_s16(o, n), k, dofs, n)); \
     vqrshrun_n_s16(v_, 7); })
 static inline int32_t fixed(float v) { return (int32_t)v; } /* vcvt: too large stays the largest */
+/* the first pixel of four rows at once, as pixel_from */
+static inline int32x4_t pixels_from(float32x4_t v, float32x4_t end)
+{
+    v = vminq_f32(vmaxq_f32(vsubq_f32(v, vdupq_n_f32(0.5f)), vdupq_n_f32(0)), end);
+    const int32x4_t n = vcvtq_s32_f32(v);
+    /* what is left over is 0 or more, and such floats compare as whole numbers do */
+    return vsubq_s32(n, vreinterpretq_s32_u32(vcgtq_s32(vreinterpretq_s32_f32(v), vreinterpretq_s32_f32(vcvtq_f32_s32(n)))));
+}
 static uint32_t wrapped(int32_t t, int clamp, int flip)
 {
     if (clamp) t = t < 0 ? 0 : t > 65535 ? 65535 : t;
@@ -395,11 +403,22 @@ static inline __attribute__((always_inline)) void fill(const struct vertex *corn
 
     const int16x4_t dh = vshrn_n_s32(mx, 16), eh = vshrn_n_s32(ox, 16);
     const int32x4_t mx8 = vshlq_n_s32(mx, 3), ox8 = vshlq_n_s32(ox, 3);
+    /* where each row begins and ends */
+    _Alignas(16) int32_t starts[BAND * 2 + 4], ends[BAND * 2 + 4];
+    {
+        const float32x4_t px = vdupq_n_f32(p->x), py = vdupq_n_f32(p->y), qx = vdupq_n_f32(q->x), qy = vdupq_n_f32(q->y), last = vdupq_n_f32((float)width);
+        float32x4_t yy = vaddq_f32(vdupq_n_f32((float)top + 0.5f), vld1q_f32(steps4));
+        for (y = 0; y < bottom - top; y += 4, yy = vaddq_f32(yy, vdupq_n_f32(4))) {
+            const float32x4_t down = vsubq_f32(yy, py), below = vsubq_f32(yy, qy);
+            const float32x4_t e1 = vmlaq_n_f32(px, down, sl);
+            const float32x4_t e2 = vbslq_f32(vcltq_f32(below, vdupq_n_f32(0)), vmlaq_n_f32(px, down, s1), vmlaq_n_f32(qx, below, s2));
+            vst1q_s32(starts + y, pixels_from(vminq_f32(e1, e2), last));
+            vst1q_s32(ends + y, pixels_from(vmaxq_f32(e1, e2), last));
+        }
+    }
     for (y = top; y < bottom; y++) {
-        const float yy = (float)y + 0.5f, dy = yy - a->y;
-        const float e1 = p->x + (yy - p->y) * sl, e2 = yy < q->y ? p->x + (yy - p->y) * s1 : q->x + (yy - q->y) * s2;
-        const float l = e1 < e2 ? e1 : e2, rr = e1 < e2 ? e2 : e1;
-        int x0 = pixel_from(l, width), x1 = pixel_from(rr, width), x;
+        const float dy = (float)y + 0.5f - a->y;
+        int x0 = starts[y - top], x1 = ends[y - top], x;
         float zr, ur, vr;
         int32x4_t m, o;
         if (!simple && s->clipped) {
@@ -446,10 +465,17 @@ static inline __attribute__((always_inline)) void fill(const struct vertex *corn
                 const uint32_t *texel;
                 while (za < edge && level < t->levels - 1) { level++; edge *= 0.63f; }
                 texel = t->at + t->level[level]; lu = t->shift_u - level; lv = t->shift_v - level;
-                if (s->plain_uv) {
+                /* nothing to wrap where both ends lie in the texture */
+                const int32_t ue = u + du * (to - 1 - from), ve = v + dv * (to - 1 - from);
+                if (s->plain_uv || !((uint32_t)(u | v | ue | ve) >> 16)) {
                     uint32_t U = (uint32_t)u << 16, V = (uint32_t)v << 16;
                     const uint32_t dU = (uint32_t)du << 16, dV = (uint32_t)dv << 16;
-                    for (i = from; i < to; i++, U += dU, V += dV) texels[i] = texel[V >> (32 - lv) << lu | U >> (32 - lu)];
+                    const int su = 32 - lu, sv = 32 - lv;
+                    if (to - from == 8) {
+#define TEXEL(i) texels[i] = texel[V >> sv << lu | U >> su]; U += dU; V += dV;
+                        TEXEL(0) TEXEL(1) TEXEL(2) TEXEL(3) TEXEL(4) TEXEL(5) TEXEL(6)
+                        texels[7] = texel[V >> sv << lu | U >> su];
+                    } else for (i = from; i < to; i++, U += dU, V += dV) texels[i] = texel[V >> sv << lu | U >> su];
                 } else {
                     const int cu = (int)(s->tsp >> 16 & 1), cv = (int)(s->tsp >> 15 & 1), fu = (int)(s->tsp >> 18 & 1), fv = (int)(s->tsp >> 17 & 1);
                     for (i = from; i < to; i++, u += du, v += dv) texels[i] = texel[wrapped(v, cv, fv) >> (32 - lv) << lu | wrapped(u, cu, fu) >> (32 - lu)];
@@ -714,8 +740,16 @@ static void draw_note(int first, int end)
     draw_letters(drawn->note[1], NOTE_X, graph + GRAPH_H + 2, first, end);
 }
 
+/* a round's jobs: to draw each band, then to show each. The latter are empty where a band is shown as soon as it is drawn: not with smoothing, as
+ * each needs a row of the next, nor where the page is not free yet. Always as many, so that a core late from the last round finds none */
+#define JOBS (2 * BANDS)
+static int separate;
+/* not in the bench */
+extern __typeof(os_page_wait) os_page_wait __attribute__((weak));
+extern __typeof(os_page_busy) os_page_busy __attribute__((weak));
 static void show_band(int n)
 {
+    if (separate && os_page_wait) os_page_wait();
     if (drawn->fine_in[n] || shot || smooth) draw_fine(n);
     else os_show_rows(picture, W, H, n * BAND, n * BAND + BAND);
 }
@@ -748,7 +782,7 @@ static void draw_band(int n)
     }
     draw_note(first, end);
     draw_said(first, end);
-    if (!smooth) show_band(n);
+    if (!separate) show_band(n);
 }
 
 /* ---- both cores ---- */
@@ -758,25 +792,39 @@ static pthread_cond_t begin = PTHREAD_COND_INITIALIZER, finished = PTHREAD_COND_
 static uint32_t round_now;
 static int slow = 1; /* SA2_SLOW=N, for tests: everything drawn N times, as a slower machine would take */
 static atomic_int band_ready[BANDS];
-static int jobs = BANDS; /* with smoothing the bands are shown after all are drawn, as each needs a row of the next */
+/* not in the bench */
+extern __typeof(os_watch_thread) os_watch_thread __attribute__((weak));
 static void draw_slowly(int n)
 {
     int i;
     if (n < BANDS) { for (i = 0; i < slow; i++) draw_band(n); atomic_store(&band_ready[n], 1); return; }
+    if (!separate) return;
     n -= BANDS;
     for (i = n ? n - 1 : 0; i <= n + 1 && i < BANDS; i++) while (!atomic_load(&band_ready[i])) sched_yield(); /* the other core is at it */
     for (i = 0; i < slow; i++) show_band(n);
 }
+/* so many bands more are done. Whoever ends the last one hands the picture on, so that this waits for neither the game nor the other core */
+static int ended = 1;
+static void done(int bands)
+{
+    if (!bands || atomic_fetch_add(&bands_done, bands) + bands != JOBS) return;
+    if (shot) os_show_end(shot, FINE_W, FINE_H); else os_show_end(picture, W, H);
+    pthread_mutex_lock(&lock);
+    ended = 1;
+    pthread_cond_signal(&finished);
+    pthread_mutex_unlock(&lock);
+}
 static void draw_bands(void)
 {
     int n, did = 0;
-    while ((n = atomic_fetch_add(&next_band, 1)) < jobs) { draw_slowly(n); did++; }
-    if (did && atomic_fetch_add(&bands_done, did) + did == jobs) { pthread_mutex_lock(&lock); pthread_cond_signal(&finished); pthread_mutex_unlock(&lock); }
+    while ((n = atomic_fetch_add(&next_band, 1)) < JOBS) { draw_slowly(n); did++; }
+    done(did);
 }
 static void *helper(void *unused)
 {
     uint32_t seen = 0;
     (void)unused;
+    if (os_watch_thread) os_watch_thread(1);
     for (;;) {
         pthread_mutex_lock(&lock);
         while (round_now == seen) pthread_cond_wait(&begin, &lock);
@@ -969,6 +1017,7 @@ static void draw_list(int list)
                 place(&built->vertices[built->vertex_count + (uint32_t)n++], ((const float *)p)[1], ((const float *)p)[2], ((const float *)p)[3]);
                 ended = p[0] >> 28 & 1;
                 p += t.stride;
+                __builtin_prefetch(p + 64); /* the Miyoo waited here for a quarter of this function's time */
             }
             if (!ended) continue; /* a strip without an end is none */
             for (i = 0; i + 2 < n; i++) triangle(built->vertex_count + (uint32_t)i, 1, 2, s, (uint32_t)i & 1, &t, i);
@@ -1122,10 +1171,10 @@ void pvr_shown(void)
 /* one band, while there is time to help; 0: none is left to begin */
 int pvr_help(void)
 {
-    const int n = under_way && atomic_load(&next_band) < jobs ? atomic_fetch_add(&next_band, 1) : jobs;
-    if (n >= jobs) return 0;
+    const int n = under_way && atomic_load(&next_band) < JOBS ? atomic_fetch_add(&next_band, 1) : JOBS;
+    if (n >= JOBS) return 0;
     draw_slowly(n);
-    atomic_fetch_add(&bands_done, 1); /* the first thread waits for the last one in pvr_finish, so it need not be told */
+    done(1);
     return 1;
 }
 /* the picture under way is drawn to its end, and shown */
@@ -1134,10 +1183,9 @@ void pvr_finish(void)
     if (!under_way) return;
     draw_bands();
     pthread_mutex_lock(&lock);
-    while (atomic_load(&bands_done) < jobs) pthread_cond_wait(&finished, &lock);
+    while (!ended) pthread_cond_wait(&finished, &lock);
     pthread_mutex_unlock(&lock);
     under_way = 0;
-    if (shot) os_show_end(shot, FINE_W, FINE_H); else os_show_end(picture, W, H);
 }
 void pvr_counts(uint32_t *unpacked, uint32_t *bytes, uint32_t *differ) { *unpacked = decoded; *bytes = texture_bytes; *differ = uneven; decoded = uneven = 0; }
 
@@ -1198,7 +1246,8 @@ void pvr_draw(const struct pvr_frame *f)
     os_show_start(W, H);
     under_way = 1;
     smooth = smoothing;
-    jobs = smooth ? 2 * BANDS : BANDS;
+    separate = smooth || (os_page_busy && os_page_busy());
+    ended = 0;
     for (i = 0; i < BANDS; i++) atomic_store(&band_ready[i], 0);
     atomic_store(&bands_done, 0);
     atomic_store(&next_band, 0);
