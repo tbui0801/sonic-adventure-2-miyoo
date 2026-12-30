@@ -87,7 +87,7 @@ static int fight_start(void)
     for (i = 0; i < SHOWN; i++) set_level(of(other), i, ranks[rank].level + (int)(rand() % 5));
     of(other)->color = ranks[rank].color;
     for (i = 0; i < 7 && ranks[rank].chao[i]; i++) of(other)->name[i] = (char)(ranks[rank].chao[i] - ' ');
-    chao_change_form(other, ranks[rank].type);
+    rebuild(other, ranks[rank].type);
     CHAO_WORK(other)->flags &= ~CHAO_AGES;
     chao_set_behavior(edited, chao_idle_behavior);
     ready(&fighters[0], edited); ready(&fighters[1], other);

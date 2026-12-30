@@ -101,6 +101,9 @@ qemu's milliseconds say little: vector instructions are slow there. On the devic
 - The cross (`cross()` in `port/hardware.c`): a slant holds 70 ms after one of its two ways lifts, or the player turns some 23 degrees on every release of a slant. `os_buttons` also asks the kernel which buttons are down (EVIOCGKEY), so that a release nobody told us of cannot leave one stuck; the lab has no such list and answers nothing.
 - The game takes its dead zone (12) off a stick axis at exactly 0 as well, so "up" on the cross leaned 6 degrees to the left, and the camera made a curve of it. The Makefile's
   `pad.c` patch leaves 0 alone; the recorded demo still plays the same. `SA2_MOVES=1` also logs the camera's and the stick's angle.
+- A Chao in a jewel is drawn with `chao_env_texlist` (10 textures) bound, and `chao_bind_palette` then took a hero shape's textures 38 to 52 of it: memory past its end, and a
+  crash for a Hero Run on the Miyoo (Dec 30). The Makefile's `palette.c` patch sets palettes only with `chao_body_texlist` bound. The game never takes a jewel off, so
+  `CHAO_SHAPE_JEWEL` outlived it in our editor: `rebuild` clears it. Test: `SA2_STAGE=90 SA2_CHAO_TEST=. SA2_CHAO_FORMS=1` (pictures each) goes through all 513 looks.
 - Anything of ours that draws must set its blending first: the jump ball leaves "add light" behind (the Chao panel turned white).
 
 ## Chao races and kindergarten (Dec 29)

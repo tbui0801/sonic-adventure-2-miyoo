@@ -424,6 +424,22 @@ static void test(void)
         }
         if (mine) { static int type = -1; if (type != of(mine)->type) { type = of(mine)->type; os_log("chao is of type %d now", type); tell(mine, "shape"); } }
     }
+    if (mine && os_env("SA2_CHAO_FORMS")) { /* every shape in every jewel and color, one after another, before the camera */
+        static int form = -1, wait;
+        const int looks = JEWELS + COLORS - 1;
+        pinned = 1;
+        if (--wait <= 0 && form < SHAPES * looks) {
+            wait = atoi(os_env("SA2_CHAO_FORMS"));
+            if (++form == SHAPES * looks) os_log("chao forms: all %d drawn", form);
+            else {
+                const int look = form % looks;
+                of(mine)->texture = (Uint8)(look < JEWELS ? look : 0); of(mine)->color = (Uint8)(look < JEWELS ? 0 : look - JEWELS + 1);
+                os_log("chao form: shape %d jewel %d color %d", shapes[form / looks], of(mine)->texture, of(mine)->color);
+                rebuild(mine, shapes[form / looks]);
+                if (!(CHAO_WORK(mine)->shape.flags & CHAO_SHAPE_JEWEL) != !of(mine)->texture) os_log("chao form: WRONG textures");
+            }
+        }
+    }
     at = player_work[0]->pos;
     if (pinned && mine) {
         const Float s = njSin(player_work[0]->ang.y), c = njCos(player_work[0]->ang.y);

@@ -90,6 +90,11 @@ $(OUT)/event/modules/event/fullscreen.o: $D/modules/event/fullscreen.c Makefile
 $(OUT)/event/modules/shared/staff_roll.o: $D/modules/shared/staff_roll.c Makefile
 	@mkdir -p build/patched $(@D); sed 's/^static void staff_roll_draw(struct task \*task)/static Bool released;\n&/; s/^    for (line = 0; line < staff_line_count; line++) {/    if (released) return;\n&/; s/^    staff_glyphs_measure();/    released = FALSE;\n&/; s/^    njReleaseTexture(&staff_roll_texlist);/    released = TRUE;\n&/' $< > build/patched/staff_roll.c; test $$(grep -c released build/patched/staff_roll.c) = 4
 	$(CC) $(GAME) -iquote $D/modules/shared $(call gen_inc,event,modules/shared/staff_roll.c) $(image_inc) -c build/patched/staff_roll.c -o $@
+# a Chao in a jewel is drawn with the 10 shine textures bound, and the palette of a hero shape was then set in the 38th to 52nd of them: whatever memory is there.
+# The console shrugs that off; here it crashed (Hero Run). Those textures have no palette
+$(OUT)/chao/modules/chao/palette.o: $D/modules/chao/palette.c Makefile
+	@mkdir -p build/patched $(@D); sed '/^void chao_bind_palette/,/^}/s/^    switch (parameters->type) {/    { extern NJS_TEXLIST *_nj_current_texlist, chao_body_texlist; if (_nj_current_texlist != \&chao_body_texlist) return; }\n&/' $< > build/patched/palette.c; test $$(grep -c '!= &chao_body_texlist' build/patched/palette.c) = 1
+	$(CC) $(GAME) -iquote $D/modules/chao $(call gen_inc,chao,modules/chao/palette.c) $(image_inc) -c build/patched/palette.c -o $@
 # the Chao panel of the later versions (port/chao_panel.c): its calls in the garden's sources. $1 file, $2 sed script, $3 how many lines name it then
 define panel_patch
 $(OUT)/chao/modules/chao/$1.o: $D/modules/chao/$1.c Makefile

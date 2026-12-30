@@ -79,6 +79,14 @@ static struct task *neighbor(struct task *chao, int by)
     return chao;
 }
 static int turned(int value, int by, int count) { return (value + by + count) % count; }
+/* a body built anew. The game never takes a jewel off, so its mark stays on the Chao, whose own textures are then looked for among the 10 of the shine: a crash */
+static void rebuild(struct task *chao, int form)
+{
+    Uint32 *flags = &CHAO_WORK(chao)->shape.flags;
+    const Uint32 jewel = *flags & CHAO_SHAPE_JEWEL;
+    *flags &= ~CHAO_SHAPE_JEWEL; /* a jewel it has now sets it again */
+    if (!chao_change_form(chao, form)) *flags |= jewel;
+}
 static int shape_of(const struct chao_parameters *p) { int i; for (i = 0; i < SHAPES; i++) if (shapes[i] == p->type) return i; return 0; }
 static void set_level(struct chao_parameters *p, int i, int level)
 {
@@ -191,7 +199,7 @@ static void change(int what, int by, int press)
     case GROW: /* the cocoon comes by itself, once the Chao is at rest */
         if (press && p->type == CHAO_CHILD) p->evolution = chao_tuning.evolution_threshold;
         return;
-    case SHAPE: chao_change_form(edited, shapes[turned(shape_of(p), by, SHAPES)]); return;
+    case SHAPE: rebuild(edited, shapes[turned(shape_of(p), by, SHAPES)]); return;
     case HAPPY: {
         int now = p->affection + by * 10;
         p->affection = (Sint16)(now > 100 ? 100 : now < -100 ? -100 : now);
@@ -199,7 +207,7 @@ static void change(int what, int by, int press)
     case COLOR: p->color = (Uint8)turned(p->color, by, COLORS); p->texture = 0; break;
     case JEWEL: p->texture = (Uint8)turned(p->texture, by, JEWELS); p->color = 0; break; /* a jewel sets a color of its own */
     }
-    chao_change_form(edited, p->type); /* a body built anew: the game itself never takes a color away.
+    rebuild(edited, p->type); /* a body built anew: the game itself never takes a color away.
      * (Its shiny Chao are not offered: the Dreamcast's never make the shine, and drawing one reads junk; making it hangs on some shapes) */
 }
 static int has_page(int n)
