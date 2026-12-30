@@ -47,4 +47,4 @@ Turn it on under Options to get these pages. It can also change a Chao's grades,
 | ![Line-up](images/race-lineup.png) | ![Swimming](images/race-swim.png) |
 | ![Kindergarten](images/kindergarten.png) | ![Classroom](images/classroom.png) |
 
-The Dreamcast version has no Black Market and no karate. Both were written for this port, with their own prices and rules, and use no files from later versions of the game.
+The Dreamcast's Black Market was online only and has closed, and it had no karate. The ones here were written for this port, with their own prices and rules, and use no files from later versions of the game.
