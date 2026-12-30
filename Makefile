@@ -68,6 +68,11 @@ $(OUT)/main/src/system/relocate.o: $D/src/system/relocate.c Makefile
 $(OUT)/main/src/save/save.o: $D/src/save/save.c Makefile
 	@mkdir -p build/patched $(@D); sed 's/^    if (game_state.rings\[0\] > stage->records\[game_state.mission\]\[0\].rings) {/    { extern void port_bank_rings(int rings); port_bank_rings(game_state.rings[0]); }\n&/' $< > build/patched/save.c; test $$(grep -c port_bank_rings build/patched/save.c) = 1
 	$(CC) $(GAME) -iquote $D/src/save $(call gen_inc,1st_read,src/save/save.c) $(image_inc) -c build/patched/save.c -o $@
+# the dead zone is taken off a stick at rest in one direction, too, which leans "straight" by 6 degrees. A real stick is hardly ever at 0; a cross always is
+$(OUT)/main/src/system/pad.o: $D/src/system/pad.c Makefile
+	@mkdir -p build/patched $(@D); sed 's/^            if (\([xy]\) >= 0.0F) {/            if (\1 == 0.0F) {\n            } else if (\1 > 0.0F) {/' $< > build/patched/pad.c; test $$(grep -c 'if (. == 0.0F) {' build/patched/pad.c) = 2
+	$(CC) $(GAME) -iquote $D/src/system $(call gen_inc,1st_read,src/system/pad.c) $(image_inc) -c build/patched/pad.c -o $@
+
 # steps by the clock: port_steps
 $(OUT)/main/src/stage/stage.o: $D/src/stage/stage.c Makefile
 	@mkdir -p build/patched $(@D); sed 's/^    if (frame_step_count >= FRAME_STEPS + 1) {/    { extern int port_steps(void); frame_step_count = port_steps(); }\n&/' $< > build/patched/stage.c; test $$(grep -c port_steps build/patched/stage.c) = 1

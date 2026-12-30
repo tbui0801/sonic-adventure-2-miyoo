@@ -14,6 +14,7 @@
 #include "system/frame.h"
 #include "system/game_state.h"
 #include "system/loader.h"
+#include "system/pad.h"
 #include "system/snapshot.h"
 #include "system/task.h"
 #include "system/timer.h"
@@ -216,6 +217,7 @@ int main(void)
             os_log("%u at %.1f %.1f %.1f ang %x %x %x spd %.3f %.3f %.3f accel %.3f %.3f %.3f gravity %.3f normal %.2f %.2f %.2f flags %x ground %x lock %d mode %d", steps, w->pos.x, w->pos.y, w->pos.z,
                    w->ang.x & 0xffff, w->ang.y & 0xffff, w->ang.z & 0xffff, r->spd.x, r->spd.y, r->spd.z, r->accel.x, r->accel.y, r->accel.z, r->consts.gravity, r->ground_normal.x, r->ground_normal.y, r->ground_normal.z,
                    w->flags & 0xffff, (unsigned)r->ground_flags, r->stick_lock, w->mode);
+            os_log("camera %x stick %x", camera_views[0]->ang.y & 0xffff, pad_sticks[0].ang & 0xffff);
         }
         if (os_env("SA2_CLEAR") && steps > (unsigned)atoi(os_env("SA2_CLEAR")) && !game_state.cleared && player_work[0]) { /* for tests: the stage is won, with 123 rings */
             static int once;
