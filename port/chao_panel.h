@@ -11,3 +11,5 @@ void chao_panel_evolve(struct chao_parameters *p, int form);
 void chao_panel_hatch(struct chao_parameters *born, const struct chao_parameters *egg);
 void chao_panel_breed(struct task *one, struct task *other, struct task *egg);
 void chao_panel_colors(void);
+int chao_panel_growth(int points);
+int chao_panel_ageless(void);

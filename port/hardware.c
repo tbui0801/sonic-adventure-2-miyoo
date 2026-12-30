@@ -315,7 +315,7 @@ extern unsigned pictures;
 static unsigned keys_written(void)
 {
     static const struct { const char *name; unsigned bit; } names[] = {{"up", B_UP}, {"down", B_DOWN}, {"left", B_LEFT}, {"right", B_RIGHT}, {"a", B_A}, {"b", B_B}, {"x", B_X}, {"y", B_Y},
-        {"start", B_START}, {"l1", B_L1}, {"r1", B_R1}, {"l2", B_L2}, {"r2", B_R2}};
+        {"start", B_START}, {"l1", B_L1}, {"r1", B_R1}, {"l2", B_L2}, {"r2", B_R2}, {"select", B_SELECT}};
     static struct { unsigned bit, from, to, every; } keys[64];
     static int count = -1;
     unsigned on = 0;
@@ -354,15 +354,18 @@ static unsigned cross(unsigned now)
     return now;
 }
 
+/* for a menu of our own over the game: what is held, and whether the game is to see none of it */
+unsigned port_buttons, port_pad_taken;
 void pdExecPeripheralServer(void)
 {
     /* by letter, as the game shows them on the screen: A jumps, B acts */
     static const struct { unsigned from; Uint32 to; } map[] = {{B_A, PDD_DGT_TA}, {B_B, PDD_DGT_TB}, {B_X, PDD_DGT_TX}, {B_Y, PDD_DGT_TY}, {B_START, PDD_DGT_ST},
         {B_L1, PDD_DGT_TL}, {B_L2, PDD_DGT_TL}, {B_R1, PDD_DGT_TR}, {B_R2, PDD_DGT_TR}};
-    const unsigned now = cross(os_buttons() | keys_written());
+    const unsigned held = os_buttons() | keys_written(), now = cross(port_pad_taken ? 0 : held);
     PDS_PERIPHERAL *p = &pads[0];
     Uint32 on = 0;
     unsigned i;
+    port_buttons = held;
     for (i = 0; i < 24; i++) { pads[i].info = &pad_infos[i]; pads[i].name = ""; }
     for (i = 0; i < sizeof map / sizeof *map; i++) if (now & map[i].from) on |= map[i].to;
     p->support = PDD_DEV_SUPPORT_AY1 | PDD_DEV_SUPPORT_AX1 | PDD_DEV_SUPPORT_AL | PDD_DEV_SUPPORT_AR | PDD_DEV_SUPPORT_TX | PDD_DEV_SUPPORT_TY |

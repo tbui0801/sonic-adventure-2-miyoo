@@ -22,6 +22,8 @@
 #include "hud/item_stock.h"
 #include "player/player.h"
 #include "system/areas.h"
+#include "system/pad.h"
+#include "chao/body.h"
 #include "system/task.h"
 #include "system/texture.h"
 
@@ -88,6 +90,7 @@ void chao_panel_show(struct task *chao) { open_for(chao, 240); }
 static void add(struct task *chao, int i, int gain)
 {
     struct skill s;
+    gain = chao_panel_growth(gain);
     get(of(chao), i, &s);
     s.bar += gain;
     if (s.bar < 0) s.bar = 0;
@@ -239,6 +242,8 @@ static void letter(Float x, Float y, Uint8 code, Uint32 color)
     picture(x, y, 20, 20, u, v, u + 1 / 16.0F, v + 1 / 16.0F, color, FONT);
 }
 #define YELLOW 0xffffff00
+static void options_draw(void);
+static int menu;
 static void panel_draw(struct task *task)
 {
     static const struct { Uint8 x, y, w; Uint32 color; } word[SHOWN] = {
@@ -246,6 +251,7 @@ static void panel_draw(struct task *task)
     static const Uint32 in = 0xb0206890, line = 0xffc8c800;
     int i, k, n;
     (void)task;
+    if (menu) { options_draw(); return; }
     if (!alpha || !who || chao_current_area() == CHAO_AREA_KINDERGARTEN) return; /* its rooms' menus are there */
     /* what was drawn before may have left its own: the ball Sonic jumps in adds light, and the panel came out white */
     njColorBlendingMode(NJD_SOURCE_COLOR, NJD_COLOR_BLENDING_SRCALPHA);
@@ -295,6 +301,9 @@ static void panel_draw(struct task *task)
     }
 }
 
+/* ---- the options */
+#include "chao_options.inc"
+
 /* ---- each step */
 static void test(void);
 /* SA2_CHAO_AREA=N: for tests, from the lobby straight to an area of garden.h: 5 the races' hall, 6 the kindergarten */
@@ -317,6 +326,7 @@ static void panel_step(struct task *task)
     (void)task;
     if (os_env("SA2_CHAO_TEST")) test();
     go_to_area();
+    options_step();
     n = garden_object_count(GARDEN_OBJECT_CHAO);
     for (i = 0; i < n; i++) {
         struct task *chao = garden_active_object(GARDEN_OBJECT_CHAO, i);
@@ -344,12 +354,13 @@ static void panel_step(struct task *task)
     if (hold) { hold--; alpha += 32; if (alpha > 255) alpha = 255; }
     else { alpha -= 32; if (alpha <= 0) { alpha = 0; who = NULL; } }
 }
-static void panel_gone(struct task *task) { (void)task; manager = who = NULL; alpha = hold = cheer = 0; }
+static void panel_gone(struct task *task) { (void)task; options_gone(); manager = who = NULL; alpha = hold = cheer = 0; }
 void chao_panel_start(void)
 {
     if (manager) return;
     manager = task_create(TASK_WORK, 0, panel_step, "chao panel");
     if (!manager) return;
+    options_read();
     manager->draw = panel_draw;
     manager->destructor = panel_gone;
 }
@@ -367,7 +378,7 @@ void chao_panel_colors(void)
 
 /* SA2_CHAO_TEST=KINDS: for tests, a Chao is made before the player, and every ten seconds it is given the next thing of KINDS, a letter each: a to y
  * the animals and Drives in the game's order (v to y the Drives), 1 to pick it up, 2 to
- * leave for the lobby and come back, 3 to make it ready to change its shape (into a swimmer), 4 to be reborn, 5 a garden fruit, 6 a Chao fruit, 7 to lay an egg with itself, 8 to forget the panel's numbers, 9 to put the others beside the player, 0 to make it strong, . to wait */
+ * leave for the lobby and come back, 3 to make it ready to change its shape (into a swimmer), 4 to be reborn, 5 a garden fruit, 6 a Chao fruit, 7 to lay an egg with itself, 8 to forget the panel's numbers, 9 to put the others beside the player, 0 to make it strong, - to age an adult by a year, . to wait */
 static void test(void)
 {
     static int t, next;
@@ -423,6 +434,9 @@ static void test(void)
         switch (kinds[next - 1]) {
         case '0': for (i = 0; i < 5; i++) { int n; for (n = 0; n < 30; n++) add(mine, i, 100); of(mine)->stats[skill_of[i]] = 1500; } tell(mine, "strong"); return;
         case '9': return;
+        case '-': os_log("chao years: adult %d, life %d of %d", of(mine)->adult_age, of(mine)->life, of(mine)->lifespan);
+            if (of(mine)->type == CHAO_CHILD) chao_change_form(mine, CHAO_NORMAL_ADULT);
+            of(mine)->age_timer = 0xfff0; return;
         case '1': player_hand_task(0, mine); return;
         case '2': tell(mine, "leaves"); away = 1; t = 0; chao_change_area(CHAO_AREA_LOBBY); return;
         case '3': of(mine)->fly_swim = -1.0F; of(mine)->evolution = 1.0F; return;

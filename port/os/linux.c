@@ -151,7 +151,7 @@ static const char *card_folder(void)
     if (!folder) { folder = os_env("SA2_CARD"); if (!folder) folder = "saves"; mkdir(folder, 0755); }
     return folder;
 }
-static void card_path(char *path, size_t most, const char *name) { snprintf(path, most, "%s/%.12s", card_folder(), strchr(name, '/') || name[0] == '.' ? "_" : name); }
+static void card_path(char *path, size_t most, const char *name) { snprintf(path, most, "%s/%.12s", card_folder(), strchr(name, '/') || (name[0] == '.' && strcmp(name, ".chao")) ? "_" : name); }
 int os_card_name(int i, char *name, int most)
 {
     DIR *const d = opendir(card_folder());

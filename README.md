@@ -29,6 +29,7 @@ Start it from **Ports**; Onion's Game Switcher only knows games started there.
 | L, R | turn the camera |
 | MENU | keep your place and leave |
 | POWER | keep your place and sleep |
+| SELECT, in a Chao garden | Chao options: faster skills, no old age, a Chao editor. All off at first |
 | SELECT + START | leave without keeping your place |
 
 Your saves are in `App/SonicAdventure2/saves`. A place kept with MENU or POWER only loads in the build it was made with; normal saves carry over.

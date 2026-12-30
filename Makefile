@@ -93,11 +93,13 @@ $(eval $(call panel_patch,fruit,'/^static void feed_chao/$(COMMA)/^}/s/^    if (
 $(eval $(call panel_patch,cocoon,'s/^    parameters->type = form;/    chao_panel_evolve(parameters$(COMMA) form);\n&/',1))
 $(eval $(call panel_patch,egg,'s/^    if (previous->reborn_egg) {/    chao_panel_hatch(\&CHAO_WORK(chao)->profile.parameters$(COMMA) previous);\n&/',1))
 $(eval $(call panel_patch,mating,'s/^                        chao_create_egg(&egg_gene/                        chao_panel_breed(partner$(COMMA) chao$(COMMA) chao_create_egg(\&egg_gene/; s/^                                        slot);/                                        slot));/',1))
+# the options (port/chao_options.inc): faster skills, no old age
+$(eval $(call panel_patch,life,'s/^        value = previous = parameters->stats\[skill\];/        points = chao_panel_growth(points);\n&/; s/^            profile->parameters.adult_age++;/            if (!chao_panel_ageless()) profile->parameters.adult_age++;/; s/^            if (profile->parameters.type < CHAO_CHAOS) {/            if (profile->parameters.type < CHAO_CHAOS \&\& !chao_panel_ageless()) {/',3))
 # a new Chao's colors, which would go to another's place
 $(eval $(call panel_patch,actor,'s/^    mover->floor_calls = base->tick;/&\n    chao_panel_colors();/',2))
 # the panel has the held Chao's name; the later versions show no balloon
 $(eval $(call panel_patch,held,'s/^            garden_create_name_label(chao);/            chao_panel_show(chao);/',1))
-$(OUT)/chao/chao_panel.o: port/chao_panel.c port/chao_panel.h port/chao_panel_art.inc
+$(OUT)/chao/chao_panel.o: port/chao_panel.c port/chao_options.inc port/chao_panel.h port/chao_panel_art.inc
 	@mkdir -p $(@D); $(CC) $(GAME) -include port/chao_panel.h -Iport $(image_inc) -c $< -o $@
 # its wait for the beam: os_wait_blank
 $(OUT)/sdk/sdk/ninja/njSystem.o: $D/sdk/ninja/njSystem.c Makefile

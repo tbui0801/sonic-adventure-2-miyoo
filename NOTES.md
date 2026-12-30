@@ -93,3 +93,10 @@ qemu's milliseconds say little: vector instructions are slow there. On the devic
 - The panel is not drawn in the kindergarten, where it lay over the menus.
 - Test scripts move their last results to `build/old` and delete nothing.
 - Compiled files can go stale when a patch or header changes: a clean copy of the project built by `build.sh` is the way to tell.
+
+## Chao options (Dec 29)
+- `port/chao_options.inc` (part of `chao_panel.c`): SELECT alone, in a garden. Settings in `saves/.chao` (4 bytes), which the game's card does not list. While it is open `port_pad_taken` keeps the buttons from the game, until all are up.
+- Faster skills multiplies in `chao_add_skill` and the panel's `add()`; no old age stops `adult_age` and the lifespan's loss (children still grow up); both by `panel_patch` on `life.c`.
+- The editor sets the panel's level and the Dreamcast's points (50 a level), and builds the body anew (`chao_change_form`) for a shape, color or jewel. Color names go by the Dreamcast's `body_palette`.
+- No shiny Chao: the Dreamcast never makes their shine (`chao_append_shiny_pass` has no caller). Drawing one reads junk and crashes; calling it hangs on dark shapes, whose parts have no strips.
+- Taking a `panel_patch` out of the Makefile leaves its compiled file behind, and it stays in the build: move that file in `build/arm` aside.
