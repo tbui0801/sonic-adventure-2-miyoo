@@ -284,12 +284,59 @@ static void open_screen(void)
     os_log("screen %dx%d, %d pages", screen_w, screen_h, screen_pages);
 }
 
+/* ---- the turn of the page ---- */
+/* The Miyoo's screen takes a new page at its next refresh, and the call waits for that, up to a sixtieth of a second. So a thread of its own
+ * waits there; only drawing the next picture, into the page that is on the screen till then, has to wait with it. */
+static pthread_mutex_t turn_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t turn_begin = PTHREAD_COND_INITIALIZER, turn_done = PTHREAD_COND_INITIALIZER;
+static int turning, refresh = -1; /* refresh: SA2_REFRESH=16700, for tests: without a screen, one that takes pages every so many us */
+static volatile uint32_t turn_us;
+static void *turner(void *unused)
+{
+    (void)unused;
+    pthread_mutex_lock(&turn_lock);
+    for (;;) {
+        while (!turning) pthread_cond_wait(&turn_begin, &turn_lock);
+        pthread_mutex_unlock(&turn_lock);
+        const uint64_t from = os_us();
+        if (screen >= 0) ioctl(screen, FBIOPAN_DISPLAY, &screen_info);
+        else os_sleep_us((uint32_t)refresh - (uint32_t)(from % (uint32_t)refresh));
+        turn_us = (uint32_t)(os_us() - from);
+        pvr_shown();
+        pthread_mutex_lock(&turn_lock);
+        turning = 0;
+        pthread_cond_signal(&turn_done);
+    }
+    return NULL;
+}
+static void turn_wait(void)
+{
+    pthread_mutex_lock(&turn_lock);
+    while (turning) pthread_cond_wait(&turn_done, &turn_lock);
+    pthread_mutex_unlock(&turn_lock);
+}
+static void turn_page(void)
+{
+    static int started;
+    if (refresh < 0) refresh = os_env("SA2_REFRESH") ? atoi(os_env("SA2_REFRESH")) : 0;
+    if (screen < 0 && !refresh) { pvr_shown(); return; }
+    turn_wait();
+    if (screen >= 0) screen_info.yoffset = (uint32_t)(screen_page * screen_h);
+    if (!started) { pthread_t t; started = 1; pthread_create(&t, NULL, turner, NULL); pthread_detach(t); }
+    pthread_mutex_lock(&turn_lock);
+    turning = 1;
+    pthread_cond_signal(&turn_begin);
+    pthread_mutex_unlock(&turn_lock);
+}
+uint32_t os_turn_us(void) { return turn_us; }
+
 static uint8_t *page;
 static int zoom; /* for the size given at the start; rows may come finer than that */
 int os_zoom(int w, int h) { return screen < 0 ? 0 : screen_w / w < screen_h / h ? screen_w / w : screen_h / h; }
 static int start_w;
 void os_show_start(int w, int h)
 {
+    turn_wait();
     if (screen < 0) return;
     zoom = os_zoom(w, h);
     start_w = w;
@@ -346,9 +393,7 @@ void os_show_end(const uint32_t *pixels, int w, int h)
             }
         }
     }
-    if (screen < 0) return;
-    screen_info.yoffset = (uint32_t)(screen_page * screen_h);
-    ioctl(screen, FBIOPAN_DISPLAY, &screen_info);
+    turn_page();
 }
 
 /* ---- the Game Switcher ---- */

@@ -65,6 +65,8 @@ int os_zoom(int w, int h); /* how many times the screen holds such a picture; 0 
 void os_show_start(int w, int h);
 void os_show_rows(const uint32_t *pixels, int w, int h, int from, int to);
 void os_show_end(const uint32_t *pixels, int w, int h);
+uint32_t os_turn_us(void); /* how long the last picture waited for the screen's refresh */
+void pvr_shown(void); /* from there: it is on the screen */
 
 /* pvr.c: the graphics chip */
 struct pvr_frame {
@@ -79,6 +81,8 @@ struct pvr_frame {
 void pvr_draw(const struct pvr_frame *frame); /* begins it */
 int pvr_help(void);
 void pvr_finish(void); /* ends and shows it */
+void pvr_smooth(int how); /* the 3D at twice the size: 0 plain, 1 soft, 2 along edges */
+void pvr_say(const char *what); /* for two seconds; capitals of FPSMEDGOTHIN */
 void pvr_counter(int on); /* the picture rate on the screen: 0 no, 1 yes, 2 with an F */
 void pvr_counts(uint32_t *unpacked, uint32_t *bytes, uint32_t *differ);
 void pvr_texture_written(uint32_t offset, uint32_t bytes);

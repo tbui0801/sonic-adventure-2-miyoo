@@ -11,6 +11,7 @@
 #include <malloc.h>
 #include <math.h>
 #include <pthread.h>
+#include <sched.h>
 #include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -284,7 +285,7 @@ static struct scene {
     uint32_t fine_count, back_color, alpha_test;
     float fine_from;                   /* the depth of the farthest; -1 where one's test needs the others' depths */
     uint8_t fine_in[BANDS];            /* bands with any */
-    char note[2][12];
+    char note[2][12], said[24];
     uint8_t graph[GRAPH];
 } scenes[2], *built = &scenes[0], *drawn = &scenes[1];
 static uint32_t *keys[3];
@@ -587,6 +588,40 @@ static int fine_plain(const struct vertex *v, const struct canvas *to_, const st
     return 1;
 }
 
+/* ---- twice the size ---- */
+static int smooth; /* 0: each pixel becomes four alike; 1: each of the four leans to its neighbors; 2: only along edges */
+static inline uint32x4_t halfway(uint32x4_t a, uint32x4_t b) { return vreinterpretq_u32_u8(vrhaddq_u8(vreinterpretq_u8_u32(a), vreinterpretq_u8_u32(b))); }
+static inline uint32x4_t apart(uint32x4_t a, uint32x4_t b) { return vpaddlq_u16(vpaddlq_u8(vabdq_u8(vreinterpretq_u8_u32(a), vreinterpretq_u8_u32(b)))); }
+/* the corner between a and b: where these two are more like each other than like the pixel, and than either is like the one across, an edge cuts it */
+static inline uint32x4_t corner(uint32x4_t e, uint32x4_t a, uint32x4_t b, uint32x4_t ab, uint32x4_t ea, uint32x4_t eb, uint32x4_t past_a, uint32x4_t past_b)
+{
+    const uint32x4_t cut = vandq_u32(vcltq_u32(vshlq_n_u32(ab, 1), vminq_u32(ea, eb)), vcltq_u32(ab, vminq_u32(past_a, past_b)));
+    return vbslq_u32(cut, halfway(e, halfway(a, b)), e);
+}
+/* row y of the picture as two rows. The rows above and below it must be drawn */
+static void doubled(int y, uint32_t *o0, uint32_t *o1)
+{
+    uint32_t row[W + 8];
+    const uint32_t *const in = picture + y * W, *const above = y ? in - W : in, *const below = y < H - 1 ? in + W : in;
+    int x;
+    memcpy(row + 4, in, W * 4);
+    row[3] = in[0]; row[W + 4] = in[W - 1];
+    for (x = 0; x < W; x += 4, o0 += 8, o1 += 8) {
+        const uint32x4_t e = vld1q_u32(in + x), l = vld1q_u32(row + 3 + x), r = vld1q_u32(row + 5 + x), u = vld1q_u32(above + x), d = vld1q_u32(below + x);
+        uint32x4x2_t p, q;
+        if (smooth == 1) {
+            const uint32x4_t el = halfway(e, l), er = halfway(e, r), eu = halfway(e, u), ed = halfway(e, d);
+            p = vzipq_u32(halfway(e, halfway(el, eu)), halfway(e, halfway(er, eu)));
+            q = vzipq_u32(halfway(e, halfway(el, ed)), halfway(e, halfway(er, ed)));
+        } else {
+            const uint32x4_t lu = apart(l, u), ur = apart(u, r), rd = apart(r, d), dl = apart(d, l), el = apart(e, l), er = apart(e, r), eu = apart(e, u), ed = apart(e, d);
+            p = vzipq_u32(corner(e, l, u, lu, el, eu, dl, ur), corner(e, u, r, ur, eu, er, lu, rd));
+            q = vzipq_u32(corner(e, d, l, dl, ed, el, rd, lu), corner(e, r, d, rd, er, ed, ur, dl));
+        }
+        vst1q_u32(o0, p.val[0]); vst1q_u32(o0 + 4, p.val[1]); vst1q_u32(o1, q.val[0]); vst1q_u32(o1 + 4, q.val[1]);
+    }
+}
+
 /* the band's picture at twice the size, with the flat things over it */
 static void draw_fine(int n)
 {
@@ -608,10 +643,11 @@ static void draw_fine(int n)
         const float *din = depth + y * W;
         uint32_t *o0 = c.pixels + y * 2 * FINE_W, *o1 = o0 + FINE_W;
         float *d0 = c.depth + y * 2 * FINE_W, *d1 = d0 + FINE_W;
-        for (x = 0; x < W; x += 4, o0 += 8, o1 += 8, d0 += 8, d1 += 8) {
+        if (smooth) doubled(y, o0, o1);
+        if (!smooth || !front) for (x = 0; x < W; x += 4, o0 += 8, o1 += 8, d0 += 8, d1 += 8) {
             const uint32x4_t v = vld1q_u32(in + x); const uint32x4x2_t p = vzipq_u32(v, v);
             const float32x4_t d = vld1q_f32(din + x); const float32x4x2_t q = vzipq_f32(d, d);
-            vst1q_u32(o0, p.val[0]); vst1q_u32(o0 + 4, p.val[1]); vst1q_u32(o1, p.val[0]); vst1q_u32(o1 + 4, p.val[1]);
+            if (!smooth) { vst1q_u32(o0, p.val[0]); vst1q_u32(o0 + 4, p.val[1]); vst1q_u32(o1, p.val[0]); vst1q_u32(o1 + 4, p.val[1]); }
             if (!front) { vst1q_f32(d0, q.val[0]); vst1q_f32(d0 + 4, q.val[1]); vst1q_f32(d1, q.val[0]); vst1q_f32(d1 + 4, q.val[1]); }
         }
     }
@@ -636,18 +672,27 @@ static void draw_fine(int n)
 /* the picture rate, at the right under the game's own signs: a number, a graph with a column for each of the last pictures, high for fast,
  * with a line at 30, and the longest wait. Only the rows from first to end */
 #define NOTE_X (W - GRAPH - 6)
-#define NOTE_Y 28
+#define NOTE_Y 38
 #define GRAPH_H 30
 static void draw_letters(const char *say, int left, int top, int first, int end)
 {
-    static const char letters[] = "0123456789FPSM ";
-    static const uint16_t shapes[] = {075557, 026227, 071747, 071717, 055711, 074717, 074757, 071111, 075757, 075717, 074744, 075744, 074717, 057755, 0}; /* rows of three, from the top */
+    static const char letters[] = "0123456789FPSMEDGOTHIN ";
+    static const uint16_t shapes[] = {075557, 026227, 071747, 071717, 055711, 074717, 074757, 071111, 075757, 075717, 074744, 075744, 074717, 057755, 074647, 065556, 074557, 075557, 072222, 055755, 072227, 065555, 0}; /* rows of three, from the top */
     int x, y;
     for (; *say; say++, left += 8) {
         const char *const at = strchr(letters, *say);
         const uint32_t shape = at ? shapes[at - letters] : 0;
         for (y = 0; y < 10; y++) if (y + top >= first && y + top < end) for (x = 0; x < 6; x++) if (shape >> (14 - y / 2 * 3 - x / 2) & 1) picture[(y + top) * W + left + x] = 0xffffff;
     }
+}
+/* a word at the top for a moment, when a button changed something */
+static void draw_said(int first, int end)
+{
+    const int n = (int)strlen(drawn->said), left = (W - n * 8) / 2;
+    int x, y;
+    if (!n) return;
+    for (y = 4 > first ? 4 : first; y < end && y < 20; y++) for (x = left - 4; x < left + n * 8 + 2; x++) picture[y * W + x] = picture[y * W + x] >> 2 & 0x3f3f3f;
+    draw_letters(drawn->said, left, 7, first, end);
 }
 static void draw_note(int first, int end)
 {
@@ -669,6 +714,11 @@ static void draw_note(int first, int end)
     draw_letters(drawn->note[1], NOTE_X, graph + GRAPH_H + 2, first, end);
 }
 
+static void show_band(int n)
+{
+    if (drawn->fine_in[n] || shot || smooth) draw_fine(n);
+    else os_show_rows(picture, W, H, n * BAND, n * BAND + BAND);
+}
 static void draw_band(int n)
 {
     const int first = n * BAND, end = first + BAND;
@@ -697,8 +747,8 @@ static void draw_band(int n)
         else (s->t ? blend : blend_color)(f, s, top, bottom);
     }
     draw_note(first, end);
-    if (drawn->fine_in[n] || shot) draw_fine(n);
-    else os_show_rows(picture, W, H, first, end);
+    draw_said(first, end);
+    if (!smooth) show_band(n);
 }
 
 /* ---- both cores ---- */
@@ -707,12 +757,21 @@ static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t begin = PTHREAD_COND_INITIALIZER, finished = PTHREAD_COND_INITIALIZER;
 static uint32_t round_now;
 static int slow = 1; /* SA2_SLOW=N, for tests: everything drawn N times, as a slower machine would take */
-static void draw_slowly(int n) { int i; for (i = 0; i < slow; i++) draw_band(n); }
+static atomic_int band_ready[BANDS];
+static int jobs = BANDS; /* with smoothing the bands are shown after all are drawn, as each needs a row of the next */
+static void draw_slowly(int n)
+{
+    int i;
+    if (n < BANDS) { for (i = 0; i < slow; i++) draw_band(n); atomic_store(&band_ready[n], 1); return; }
+    n -= BANDS;
+    for (i = n ? n - 1 : 0; i <= n + 1 && i < BANDS; i++) while (!atomic_load(&band_ready[i])) sched_yield(); /* the other core is at it */
+    for (i = 0; i < slow; i++) show_band(n);
+}
 static void draw_bands(void)
 {
     int n, did = 0;
-    while ((n = atomic_fetch_add(&next_band, 1)) < BANDS) { draw_slowly(n); did++; }
-    if (did && atomic_fetch_add(&bands_done, did) + did == BANDS) { pthread_mutex_lock(&lock); pthread_cond_signal(&finished); pthread_mutex_unlock(&lock); }
+    while ((n = atomic_fetch_add(&next_band, 1)) < jobs) { draw_slowly(n); did++; }
+    if (did && atomic_fetch_add(&bands_done, did) + did == jobs) { pthread_mutex_lock(&lock); pthread_cond_signal(&finished); pthread_mutex_unlock(&lock); }
 }
 static void *helper(void *unused)
 {
@@ -1032,13 +1091,17 @@ static uint32_t take_fine(const uint32_t **sorted, uint32_t count)
 }
 
 static int under_way;
-static int counting;
+static int counting, smoothing;
+void pvr_smooth(int how) { smoothing = how; }
+static char said[24];
+static uint64_t said_until;
+void pvr_say(const char *what) { snprintf(said, sizeof said, "%s", what); said_until = os_us() + 2000000; }
 static uint32_t uneven; /* how much each wait differs from the one before, summed */
 static char note[2][12];
 static uint8_t graph[GRAPH]; /* half the rate each picture came at, the newest last */
 void pvr_counter(int on) { counting = on; }
 /* as they reach the screen, which is what the eye gets */
-static void count_shown(void)
+void pvr_shown(void)
 {
     static uint64_t last, since;
     static uint32_t count, longest;
@@ -1059,8 +1122,8 @@ static void count_shown(void)
 /* one band, while there is time to help; 0: none is left to begin */
 int pvr_help(void)
 {
-    const int n = under_way && atomic_load(&next_band) < BANDS ? atomic_fetch_add(&next_band, 1) : BANDS;
-    if (n >= BANDS) return 0;
+    const int n = under_way && atomic_load(&next_band) < jobs ? atomic_fetch_add(&next_band, 1) : jobs;
+    if (n >= jobs) return 0;
     draw_slowly(n);
     atomic_fetch_add(&bands_done, 1); /* the first thread waits for the last one in pvr_finish, so it need not be told */
     return 1;
@@ -1071,11 +1134,10 @@ void pvr_finish(void)
     if (!under_way) return;
     draw_bands();
     pthread_mutex_lock(&lock);
-    while (atomic_load(&bands_done) < BANDS) pthread_cond_wait(&finished, &lock);
+    while (atomic_load(&bands_done) < jobs) pthread_cond_wait(&finished, &lock);
     pthread_mutex_unlock(&lock);
     under_way = 0;
     if (shot) os_show_end(shot, FINE_W, FINE_H); else os_show_end(picture, W, H);
-    count_shown();
 }
 void pvr_counts(uint32_t *unpacked, uint32_t *bytes, uint32_t *differ) { *unpacked = decoded; *bytes = texture_bytes; *differ = uneven; decoded = uneven = 0; }
 
@@ -1100,6 +1162,7 @@ void pvr_draw(const struct pvr_frame *f)
             s->fine = malloc(MOST_FINE * sizeof *s->fine);
         }
         for (i = 0; i < 3; i++) keys[i] = malloc(MOST_TRIS * 4);
+        if (getenv("SA2_SMOOTH")) smoothing = atoi(getenv("SA2_SMOOTH")); /* bench */
         if (getenv("SA2_SLOW")) slow = atoi(getenv("SA2_SLOW"));
         if (getenv("SA2_FINE_SHOTS")) shot = calloc(FINE_W * FINE_H, 4);
         far_first = malloc(MOST_TRIS * sizeof *far_first);
@@ -1127,11 +1190,16 @@ void pvr_draw(const struct pvr_frame *f)
     memcpy(built->note, note, sizeof note);
     memcpy(built->graph, graph, sizeof graph);
     if (!counting) built->note[0][0] = 0;
+    if (said[0] && os_us() > said_until) said[0] = 0;
+    memcpy(built->said, said, sizeof said);
     pvr_finish(); /* the one before */
     bury();
     { struct scene *const s = built; built = drawn; drawn = s; }
     os_show_start(W, H);
     under_way = 1;
+    smooth = smoothing;
+    jobs = smooth ? 2 * BANDS : BANDS;
+    for (i = 0; i < BANDS; i++) atomic_store(&band_ready[i], 0);
     atomic_store(&bands_done, 0);
     atomic_store(&next_band, 0);
     pthread_mutex_lock(&lock);

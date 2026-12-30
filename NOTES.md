@@ -120,3 +120,7 @@ qemu's milliseconds say little: vector instructions are slow there. On the devic
 - The market also buys (half its price) what the player holds: fruit, seeds, hats, eggs; an egg leaves the save too (`chao_remove_resident`). It sells an animal and a Chaos Drive as well.
 - Grades change only the points a level is worth; bars and levels do not go by them, nor do the races. Karate goes by the points (a level of grade C is about one).
 - Faces: the defaults in the Chao's record; a dark Chao's eyes and a Chaos Chao's face go by the shape. Names: seven letters of the font's codes, the first 0 ends it.
+- Smoothing (`doubled` in `port/os/pvr.c`; `SA2_SMOOTH=1` soft, `2` edges): 4 and 7% more instructions; the bands are then shown after all are drawn. Drawing at 400x300 would cost
+  25% more, 480x360 63%.
+- The Miyoo's screen call waits for the next refresh: a thread of its own turns the page (`turner`), and the beat keeps a third of a refresh ahead of the screen's (`even_steps`). On the
+  user's Miyoo, before that, Iron Gate had waits of 50 and 17 ms in turn at an even 30 a second. `SA2_REFRESH=16720` imitates it, `SA2_LOOSE=1` leaves the beat alone.

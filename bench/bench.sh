@@ -2,7 +2,7 @@
 # bench.sh [FRAME...]: old and new renderer on the kept frames: difference, and millions of instructions a picture.
 cd "$(dirname "$0")/.." || exit 1
 [ -f build/bench/count.so ] || { c=$(docker create miyoo-lab); docker cp -q "$c:/opt/lab/count.so" build/bench/count.so; docker rm "$c" > /dev/null; }
-caffeinate -i docker run --rm --cpus ${CPUS:-2} -v "$PWD:/w" -w /w -e SHOTS=build/bench -e TIMES -e NEW_ONLY -e COARSE -e PANELS -e PVR sa2-miyoo-build sh -c '
+caffeinate -i docker run --rm --cpus ${CPUS:-2} -v "$PWD:/w" -w /w -e SHOTS=build/bench -e TIMES -e NEW_ONLY -e COARSE -e PANELS -e SA2_SMOOTH -e PVR sa2-miyoo-build sh -c '
 F="-mcpu=cortex-a7 -mfpu=neon-vfpv4 -mfloat-abi=hard -marm -O2 -g1 -fno-pie -std=gnu17 -fno-strict-aliasing -fwrapv -ffp-contract=off -Wall -Wextra '"$DEFINES"'"
 C=arm-linux-gnueabihf-gcc; B=build/bench
 [ $B/ref.o -nt bench/pvr_ref.c ] || $C $F -w -Dpvr_draw=ref_draw -Dpvr_texture_written=ref_written -Dpvr_count=ref_count -Iport/os -c bench/pvr_ref.c -o $B/ref.o

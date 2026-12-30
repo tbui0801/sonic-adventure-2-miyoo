@@ -27,7 +27,7 @@ extern unsigned draw_us; /* time spent in the software renderer */
 void audio_start(void);
 /* ---- the pace ---- */
 #define BLANK 16683
-static struct { Uint8 count, fast; } speed = {0, 0}; /* kept beside the saves, in .speed */
+static struct { Uint8 count, fast, smooth; } speed = {0, 0, 0}; /* kept beside the saves, in .speed */
 int port_overlap;
 static unsigned waited_us;
 static void speed_load(void)
@@ -35,11 +35,12 @@ static void speed_load(void)
     static int once;
     if (once++) return;
     if (os_card_size(".speed") == sizeof speed) os_card_read(".speed", &speed, 0, sizeof speed);
-    speed.count &= 1; speed.fast &= 1;
+    speed.count &= 1; speed.fast &= 1; if (speed.smooth > 2) speed.smooth = 0;
+    if (os_env("SA2_SMOOTH")) speed.smooth = (Uint8)atoi(os_env("SA2_SMOOTH"));
     if (os_env("SA2_RATE")) speed.count = 1;
     if (os_env("SA2_FAST")) speed.fast = (Uint8)atoi(os_env("SA2_FAST"));
 }
-/* SELECT shows the picture rate, or not; with R held, it changes the pace. In Chao World SELECT is the Chao options' */
+/* SELECT shows the picture rate, or not; with R held, it changes the pace, with L the smoothing. In Chao World SELECT is the Chao options' */
 void port_speed_buttons(unsigned held, int taken)
 {
     static unsigned were;
@@ -48,11 +49,17 @@ void port_speed_buttons(unsigned held, int taken)
     speed_load();
     if (taken || !(press & B_SELECT) || held & B_START) return;
     if (held & (B_R1 | B_R2)) { speed.fast ^= 1; speed.count = 1; }
+    else if (held & (B_L1 | B_L2)) {
+        static const Uint8 next[3] = {2, 0, 1}; /* plain, edges, soft */
+        static const char *const name[3] = {"SMOOTHING OFF", "SMOOTHING SOFT", "SMOOTHING EDGES"};
+        speed.smooth = next[speed.smooth];
+        pvr_say(name[speed.smooth]);
+    }
     else if (stage_current_id() == STAGE_CHAO && game_state.mode == GAME_MODE_STAGE) return;
     else speed.count ^= 1;
     os_card_write(".speed", &speed, sizeof speed);
 }
-void port_rate(void) { pvr_counter(speed.count ? 1 + speed.fast : 0); }
+void port_rate(void) { speed_load(); pvr_smooth(speed.smooth); pvr_counter(speed.count ? 1 + speed.fast : 0); }
 /* How many sixtieths of a second a picture of play stands for. The game reckons it from the console's timers, where the graphics chip draws
  * beside the processor; here the drawing is part of the wait, and it came out a third too fast. So: what the clock says, at most 4.
  * The usual pace is even: a picture every two sixtieths, shown on the beat, as unequal ones look jumpy even where there are more of them.
@@ -60,21 +67,30 @@ void port_rate(void) { pvr_counter(speed.count ? 1 + speed.fast : 0); }
 static int even_steps(void)
 {
     static uint64_t beat;
+    static int on_beat, refreshes; /* the last picture was shown on the beat; for so many yet: the screen has made one wait */
     uint64_t now = os_game_us();
     int n = 2;
     if (!beat || now > beat + 500000 || now + 100000 < beat) { pvr_finish(); beat = os_game_us(); return 2; } /* after a pause or a load */
     beat += 2 * BLANK;
+    if (on_beat && !os_env("SA2_LOOSE")) {
+        /* the beat keeps a third of a refresh ahead of the screen's own; on its edge, pictures fall now before it and now behind */
+        const int before = (int)os_turn_us(), off = (before - BLANK / 3) / 8;
+        if (before > 2000) refreshes = 60; else if (refreshes) refreshes--;
+        if (refreshes) beat = (uint64_t)((int64_t)beat + (off > 500 ? 500 : off < -500 ? -500 : off));
+    }
+    on_beat = 0;
     while (now < beat && pvr_help()) now = os_game_us();
     if (now < beat) {
         const uint64_t from = os_us();
         while ((now = os_game_us()) < beat) os_sleep_us((uint32_t)(beat - now));
         waited_us += (unsigned)(os_us() - from);
         pvr_finish();
+        on_beat = 1;
         return 2;
     }
     if (!pvr_help()) pvr_finish();
     while (n < 4 && now > beat + BLANK / 2) { n++; beat += BLANK; }
-    if (now > beat + BLANK) beat = now - BLANK;
+    while (now > beat + BLANK) beat += BLANK;
     return n;
 }
 int port_steps(void)

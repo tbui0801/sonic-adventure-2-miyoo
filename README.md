@@ -46,6 +46,10 @@ How it is made, and how to test it: [NOTES.md](NOTES.md).
 
 Not connected with SEGA. Sonic Adventure 2 is SEGA's. The decompilation has no license, so its code is not in here; `build.sh` fetches it from its authors. `external/minimp3` is CC0.
 
+## Smoother edges
+
+L + SELECT smooths the 3D: along edges only, softly all over, or not at all, which is the usual. It costs some speed.
+
 ## Frame rate
 
 SELECT shows or hides the frame rate, a graph of the last frames (green at 26 or more, yellow, red under 20; the line is 30) and the longest wait for one (in Chao World, SELECT opens the Chao options instead). R + SELECT switches between
