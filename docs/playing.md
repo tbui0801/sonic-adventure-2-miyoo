@@ -32,7 +32,7 @@ The game stands still while they are open, and most changes show at once behind 
 | Frame rate | Shows or hides the [graph](#frame-rate) |
 | Smoothing | [Smoother edges](#smoother-edges): off, edges, soft |
 | Pace | A steady 30 frames a second, or as fast as it can |
-| Clock speed | 1200 MHz is normal. Up to 1600 is overclocking: more heat, less battery, and not every Miyoo is stable there. It takes effect when you close the settings |
+| Clock speed | 1200 MHz is normal. Up to 1800 is overclocking: more heat, less battery, and not every Miyoo is stable there. Go up a step at a time. It takes effect when you close the settings |
 | Temperature | The processor's, only to read |
 
 The clock goes back to normal when you leave the game. If a run with a faster clock freezes or crashes, the next start uses the normal one again. It needs Onion's own `cpuclock` tool.

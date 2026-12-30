@@ -3,7 +3,7 @@
 static struct { Uint8 count, fast, smooth, clock, trying; } speed; /* clock: in 100 MHz, 0 the usual; trying: a run with a faster one has not ended well yet */
 static int menu_asked; /* in so many pictures: the Chao menu sees the button after this, and may take it */
 #define CLOCK_USUAL 12
-#define CLOCK_MOST 16
+#define CLOCK_MOST 18
 static void speed_write(void) { os_card_write(".speed", &speed, sizeof speed); }
 static void speed_load(void)
 {
