@@ -50,7 +50,6 @@ say "6/7 the game"
 run sa2-miyoo-build sh -c 'make -j$JOBS all > build/log/make.txt 2>&1' || { grep -E -A4 'error|undefined|cannot' build/log/make.txt | head -40; die "see build/log/make.txt"; }
 
 say "7/7 the folder for the card"
-[ -f build/icon.png ] && [ -f build/ports.png ] || run --shm-size 64m sa2-miyoo-build sh tools/pictures.sh || echo "no pictures; the game does not need them"
 sh tools/pack.sh
 cat <<'E2'
 

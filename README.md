@@ -26,7 +26,7 @@ This is the **2001 Dreamcast game**, not the later *Battle* version that the Gam
 | | This port | Dreamcast (2001) | GameCube, *Battle* (2002) | PC (2012) |
 |---|---|---|---|---|
 | Picture | 3D at 320x240, text at 640x480 | 640x480 | Some sharper textures, brighter colours | HD and widescreen; some cutscenes stay 4:3 |
-| Frame rate | Aims for a steady 30 | Made for 60 | Made for 60 | 60 |
+| Frame rate | A steady 30; 60 in lighter scenes, if you overclock | Made for 60 | Made for 60 | 60 |
 | Controls | D-pad only | Analog stick | Analog stick | Analog stick or keyboard |
 | Keep your place anywhere | Yes | No | No | No |
 | Two-player | Not tested | Yes | Yes, with more maps and characters | Yes; the *Battle* extras are paid DLC |

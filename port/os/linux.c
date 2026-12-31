@@ -379,7 +379,8 @@ static void open_screen(void)
     screen_h = (int)screen_info.yres;
     screen_stride = (int)fixed.line_length;
     screen_pages = (int)(screen_info.yres_virtual / screen_info.yres);
-    if (screen_pages > 2) screen_pages = 2;
+    if (screen_pages > 3) screen_pages = 3;
+    if (os_env("SA2_PAGES") && atoi(os_env("SA2_PAGES")) < screen_pages) screen_pages = atoi(os_env("SA2_PAGES"));
     screen_at = mmap(NULL, (size_t)screen_stride * screen_h * screen_pages, PROT_READ | PROT_WRITE, MAP_SHARED, screen, 0);
     if (screen_at == MAP_FAILED || screen_info.bits_per_pixel != 32) {
         os_log("cannot use the screen (%d bits)", screen_info.bits_per_pixel);
@@ -391,12 +392,14 @@ static void open_screen(void)
 
 /* ---- the turn of the page ---- */
 /* The Miyoo's screen takes a new page at its next refresh, and the call waits for that, up to a sixtieth of a second. So a thread of its own
- * waits there; only drawing the next picture, into the page that is on the screen till then, has to wait with it. */
+ * waits there. The screen has three pages: one is on it, one may wait for its turn, and one is drawn on; so at 60 pictures a second neither core
+ * stands before a page that is not free yet. With only two, drawing has to wait for the turn. */
 static pthread_mutex_t turn_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t turn_begin = PTHREAD_COND_INITIALIZER, turn_done = PTHREAD_COND_INITIALIZER;
-static int turning, refresh = -1; /* refresh: SA2_REFRESH=16700, for tests: without a screen, one that takes pages every so many us */
+static struct { int page; uint64_t due; } turns[2]; /* in order; the first is under way. due: when it is to be shown, 0 at once */
+static int turning, refresh = -1; /* turning: how many. refresh: SA2_REFRESH=16700, for tests: without a screen, one that takes pages every so many us */
 static volatile int turn_us = -1;
-static uint64_t next_due, page_due, turn_due; /* when a picture is to be shown: the coming one's, the one's under way, the turner's; 0: at once */
+static uint64_t next_due, page_due; /* when a picture is to be shown: the coming one's, the one's under way */
 void os_show_at(uint64_t us) { next_due = us; }
 static void *turner(void *unused)
 {
@@ -404,44 +407,48 @@ static void *turner(void *unused)
     pthread_mutex_lock(&turn_lock);
     for (;;) {
         while (!turning) pthread_cond_wait(&turn_begin, &turn_lock);
+        const uint64_t due = turns[0].due;
+        const int to = turns[0].page;
         pthread_mutex_unlock(&turn_lock);
         uint64_t from = os_us();
-        const int early = turn_due && from < turn_due;
-        while (from < turn_due) { os_sleep_us((uint32_t)(turn_due - from)); from = os_us(); }
-        if (screen >= 0) ioctl(screen, FBIOPAN_DISPLAY, &screen_info);
+        const int early = due && from < due;
+        while (from < due) { os_sleep_us((uint32_t)(due - from)); from = os_us(); }
+        if (screen >= 0) { screen_info.yoffset = (uint32_t)(to * screen_h); ioctl(screen, FBIOPAN_DISPLAY, &screen_info); }
         else if (refresh) os_sleep_us((uint32_t)refresh - (uint32_t)(from % (uint32_t)refresh));
         if (early) turn_us = (int)(os_us() - from);
         pvr_shown();
         pthread_mutex_lock(&turn_lock);
-        turning = 0;
+        turns[0] = turns[1];
+        __atomic_store_n(&turning, turning - 1, __ATOMIC_RELEASE);
         pthread_cond_broadcast(&turn_done); /* both cores may wait for the page */
     }
     return NULL;
 }
-/* till the page last shown is on the screen, and the other one free */
-static void turn_wait(void)
+/* till no more than so many turns are to come */
+static void turn_wait(int most)
 {
     pthread_mutex_lock(&turn_lock);
-    while (turning) pthread_cond_wait(&turn_done, &turn_lock);
+    while (turning > most) pthread_cond_wait(&turn_done, &turn_lock);
     pthread_mutex_unlock(&turn_lock);
 }
+static int pages(void) { return screen >= 0 ? screen_pages : 3; }
 static void turn_page(void)
 {
     static int started;
     if (refresh < 0) refresh = os_env("SA2_REFRESH") ? atoi(os_env("SA2_REFRESH")) : 0;
     if (screen < 0 && !refresh && !page_due) { pvr_shown(); return; }
-    turn_wait();
-    turn_due = page_due;
-    if (screen >= 0) screen_info.yoffset = (uint32_t)(screen_page * screen_h);
+    turn_wait(pages() > 2 ? 1 : 0);
     if (!started) { pthread_t t; started = 1; pthread_create(&t, NULL, turner, NULL); pthread_detach(t); }
     pthread_mutex_lock(&turn_lock);
-    turning = 1;
+    turns[turning].page = screen_page;
+    turns[turning].due = page_due;
+    __atomic_store_n(&turning, turning + 1, __ATOMIC_RELEASE);
     pthread_cond_signal(&turn_begin);
     pthread_mutex_unlock(&turn_lock);
 }
 int os_turn_us(void) { return __sync_lock_test_and_set(&turn_us, -1); }
-int os_page_busy(void) { return __atomic_load_n(&turning, __ATOMIC_ACQUIRE); }
-void os_page_wait(void) { turn_wait(); }
+int os_page_busy(void) { return pages() == 2 && __atomic_load_n(&turning, __ATOMIC_ACQUIRE); }
+void os_page_wait(void) { if (pages() == 2) turn_wait(0); }
 
 static uint8_t *page;
 static int zoom; /* for the size given at the start; rows may come finer than that */
@@ -451,11 +458,11 @@ void os_show_start(int w, int h)
 {
     page_due = next_due;
     next_due = 0;
-    if (screen_pages < 2) turn_wait();
+    if (pages() != 2) turn_wait(pages() > 2 ? 1 : 0); /* else os_page_wait */
     if (screen < 0) return;
     zoom = os_zoom(w, h);
     start_w = w;
-    screen_page = screen_pages > 1 ? !screen_page : 0;
+    screen_page = (screen_page + 1) % screen_pages;
     page = screen_at + screen_page * screen_h * screen_stride;
 }
 void os_show_rows(const uint32_t *pixels, int w, int h, int from, int to)

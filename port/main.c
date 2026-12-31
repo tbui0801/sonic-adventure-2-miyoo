@@ -39,35 +39,85 @@ static unsigned waited_us, late; /* late: pictures that stood for more than two 
  * beat. Its picture is not shown on the next one but a sixtieth later (SA2_LATER, in hundredths of one): so the cores always have the next step to
  * work on while the last ones of a picture's bands are drawn, and one that takes a little longer is still in time. A step that begins too late for
  * that stands for three sixtieths, and its picture is shown as much later. */
+/* the pace of 60: a picture every sixtieth while the cores can, and an even 30 where they cannot, as a mix of both looks worse than either.
+ * Down after 4 late ones of 24; up when both cores' work for a picture has fitted for a while, a longer one after each time that did not last */
+static unsigned at_60, falls; /* for the log */
+static int sixtieths(int was_late)
+{
+    static int each = 1, good, need = 45, since_up, lates, seen;
+    static uint32_t cores_before;
+    static float work = 12000; /* us of a core, for a picture */
+    const uint32_t cores = os_thread_us(0) + os_thread_us(1), spent = cores - cores_before;
+    if (speed.fast != 2) { each = 1; good = seen = lates = 0; cores_before = cores; return 2; }
+    cores_before = cores;
+    if (spent < 200000) work += ((float)spent / 2 - work) * 0.1f;
+    if (each == 1) {
+        since_up++;
+        if (since_up == 600) need = 45;
+        lates += was_late;
+        if (++seen >= 24) { seen = 0; if (lates < 4) lates = 0; }
+        if (lates >= 4) { if (since_up < 300 && need < 360) need *= 2; each = 2; good = seen = lates = 0; falls++; }
+    } else {
+        if (work < 14800) good += !was_late; else good = 0;
+        if (good >= need) { each = 1; since_up = good = seen = lates = 0; }
+    }
+    at_60 += each == 1;
+    return each;
+}
+/* SA2_PACE: when it falls to 30, the last pictures: ms from the beat when the step could begin, and when it did; of drawing, and of that the wait for
+ * the picture before; how many sixtieths it stood for */
+extern unsigned pvr_waited, pvr_gap;
+static struct { float ready, began, draw, waited, shown; int n, each; } trace[16];
+static unsigned traced;
+static void trace_write(void)
+{
+    unsigned i;
+    for (i = traced > 16 ? traced - 16 : 0; i < traced; i++) os_log("beat: ready %+.1f began %+.1f draw %.1f waited %.1f shown %.1f after the last, stood for %d of %d", trace[i % 16].ready, trace[i % 16].began, trace[i % 16].draw, trace[i % 16].waited, trace[i % 16].shown, trace[i % 16].n, trace[i % 16].each);
+}
 static int even_steps(void)
 {
+    static int was_late;
+    static unsigned drawn_before;
+    const unsigned fell = falls, drawing = draw_us - drawn_before;
+    const int each = sixtieths(was_late);
+    float ready = 0, began = 0;
+    drawn_before = draw_us;
+    if (os_env("SA2_PACE") && (falls != fell || (each == 1 && speed.fast == 2 && traced % 400 == 0))) trace_write();
     static uint64_t beat;
     static int refreshes; /* for so many pictures yet: the screen has made one wait */
     static int later = -1;
     uint64_t now = os_game_us();
-    int n = 2;
+    int n = each;
     if (later < 0) later = BLANK / 100 * (os_env("SA2_LATER") ? atoi(os_env("SA2_LATER")) : 100);
     if (!beat || now > beat + 500000 || now + 100000 < beat) { pvr_finish(); beat = now = os_game_us(); } /* after a pause or a load */
     else {
         const int before = os_turn_us(); /* how long the screen's refresh was after a picture shown in time */
-        beat += 2 * BLANK;
+        beat += (uint64_t)each * BLANK;
         if (before >= 0 && !os_env("SA2_LOOSE")) {
             /* the beat keeps a third of a refresh ahead of the screen's own; on its edge, pictures fall now before it and now behind */
             const int off = (before - BLANK / 3) / 8;
             if (before > 2000) refreshes = 60; else if (refreshes) refreshes--;
             if (refreshes) beat = (uint64_t)((int64_t)beat + (off > 500 ? 500 : off < -500 ? -500 : off));
         }
+        ready = ((float)(int64_t)(now - beat)) / 1e3f;
         while (now < beat && pvr_help()) now = os_game_us();
         if (now < beat) {
             const uint64_t from = os_us();
             while ((now = os_game_us()) < beat) os_sleep_us((uint32_t)(beat - now));
             waited_us += (unsigned)(os_us() - from);
         }
-        while (n < 4 && now > beat + BLANK * 3 / 4) { n++; beat += BLANK; }
-        while (now > beat + BLANK) beat += BLANK;
-        late += n > 2;
+        began = ((float)(int64_t)(now - beat)) / 1e3f;
+        /* At 60 the step before had to wait for a page, which the screen gives back a third of a refresh after the beat; so this one begins some 12 ms
+         * after it, picture for picture, and nothing is missed. It is late where a whole refresh has gone by as well */
+        static int slack;
+        if (!slack) slack = os_env("SA2_SLACK") ? atoi(os_env("SA2_SLACK")) : 165;
+        const uint64_t bound = each == 1 ? (uint64_t)(BLANK / 100 * slack) : BLANK * 3 / 4;
+        while (n < 4 && now > beat + bound) { n++; beat += BLANK; }
+        while (now > beat + (bound > BLANK ? bound : BLANK)) beat += BLANK;
+        late += was_late = n > each;
     }
-    os_show_at(os_us() + (beat + 2 * BLANK + (unsigned)later - now));
+    { const unsigned i = traced++ % 16; trace[i].ready = ready; trace[i].began = began; trace[i].draw = (float)drawing / 1e3f; trace[i].waited = (float)pvr_waited / 1e3f; trace[i].shown = (float)pvr_gap / 1e3f; trace[i].n = n; trace[i].each = each; }
+    os_show_at(os_us() + (beat + (uint64_t)each * BLANK + (unsigned)later - now));
     return n;
 }
 int port_steps(void)
@@ -76,7 +126,7 @@ int port_steps(void)
     static float owed;
     port_overlap = 1;
     if (os_env("SA2_SKIP")) return 2;
-    if (!speed.fast) return even_steps();
+    if (speed.fast != 1) return even_steps();
     const uint64_t now = os_game_us();
     const float passed = (float)(now - last) * (59.94f / 1e6f);
     int n;
@@ -90,9 +140,11 @@ int port_steps(void)
     if (owed < -1) owed = -1;
     return n;
 }
-static void (*wait_for_frame)(void) = frame_wait;
-/* SA2_SKIP=N, for tests: as fast as it goes, and only every Nth picture is drawn */
 extern volatile int frame_countdown;
+/* a stage's own beat (even_steps) is all the wait it needs: the game's, on a clock beside that, slid against it and made pictures late at 60 */
+static void beat_wait(void) { if (port_overlap && speed.fast != 1) frame_countdown = 0; frame_wait(); }
+static void (*wait_for_frame)(void) = beat_wait;
+/* SA2_SKIP=N, for tests: as fast as it goes, and only every Nth picture is drawn */
 static void no_wait(void) { frame_countdown = 0; frame_wait(); }
 void game_set_frame_wait(void (*wait)(void)) { (void)wait; } /* only the kindergarten asks, to give its modem the wait: there is none */
 
@@ -214,7 +266,8 @@ int main(void)
                 static uint32_t before[2];
                 const uint32_t a = os_thread_us(0), b = os_thread_us(1);
                 os_log("cores: %.1f and %.1f ms a picture; %u late", (a - before[0]) / 60e3, (b - before[1]) / 60e3, late);
-                before[0] = a; before[1] = b; late = 0;
+                if (speed.fast == 2) os_log("pace: %u pictures at 60, %u falls to 30", at_60, falls);
+                before[0] = a; before[1] = b; late = at_60 = falls = 0;
                 if (steps == 120) os_profile_again(); /* the loading is not of interest */
             }
             last = now; busy = worst = draw_us = 0; pictures_then = pictures;

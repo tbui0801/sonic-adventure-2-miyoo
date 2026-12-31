@@ -12,7 +12,7 @@ static void speed_load(void)
     if (once++) return;
     bytes = os_card_size(".speed"); /* an older one has 3 */
     if (bytes >= 3) os_card_read(".speed", &speed, 0, bytes < (int32_t)sizeof speed ? bytes : (int32_t)sizeof speed);
-    speed.count &= 1; speed.fast &= 1; if (speed.smooth > 2) speed.smooth = 0;
+    speed.count &= 1; if (speed.fast > 2) speed.fast = 0; if (speed.smooth > 2) speed.smooth = 0;
     if (speed.clock <= CLOCK_USUAL || speed.clock > CLOCK_MOST) speed.clock = 0;
     if (os_env("SA2_SMOOTH")) speed.smooth = (Uint8)atoi(os_env("SA2_SMOOTH"));
     if (os_env("SA2_RATE")) speed.count = 1;
@@ -40,6 +40,7 @@ static void clock_start(void)
 }
 static void clock_end(void) { if (speed.trying) { speed.trying = 0; speed_write(); } }
 
+static const Uint8 paces[3] = {2, 0, 1}, paces_back[3] = {1, 2, 0}; /* steady 30, steady 60, fast */
 void port_speed_buttons(unsigned held, int taken)
 {
     static unsigned were;
@@ -53,9 +54,9 @@ void port_speed_buttons(unsigned held, int taken)
     if (!held && alone) { alone = 0; menu_asked = 3; } /* let go: with START it leaves the game */
     if (!(press & B_SELECT) || held & B_START) return;
     if (held & (B_L1 | B_L2)) menu_asked = 1;
-    else if (held & (B_R1 | B_R2)) { speed.fast ^= 1; speed.count = 1; speed_write(); }
+    else if (held & (B_R1 | B_R2)) { speed.fast = paces[speed.fast]; speed.count = 1; speed_write(); }
 }
-void port_rate(void) { speed_load(); pvr_smooth(speed.smooth); pvr_counter(speed.count ? 1 + speed.fast : 0); }
+void port_rate(void) { speed_load(); pvr_smooth(speed.smooth); pvr_counter(speed.count ? 1 + (speed.fast == 1) : 0); }
 
 enum { ROW_COUNT, ROW_SMOOTH, ROW_PACE, ROW_CLOCK, ROW_HEAT, ROWS };
 /* gives what the system asked for meanwhile, for the main loop */
@@ -83,7 +84,7 @@ static int settings_menu(void)
             if (press & B_DOWN) row = (row + 1) % ROW_HEAT;
             if (by && row == ROW_COUNT) speed.count ^= 1;
             if (by && row == ROW_SMOOTH) { static const Uint8 next[3] = {2, 0, 1}, back[3] = {1, 2, 0}; speed.smooth = (by > 0 ? next : back)[speed.smooth]; } /* off, edges, soft */
-            if (by && row == ROW_PACE) speed.fast ^= 1;
+            if (by && row == ROW_PACE) speed.fast = (by > 0 ? paces : paces_back)[speed.fast];
             if (by && row == ROW_CLOCK && can) {
                 clock += by;
                 if (clock > CLOCK_MOST) clock = press & B_A ? CLOCK_USUAL : CLOCK_MOST;
@@ -95,7 +96,7 @@ static int settings_menu(void)
             p.rows = ROWS; p.at = row;
             p.label[ROW_COUNT] = "FRAME RATE"; p.value[ROW_COUNT] = speed.count ? "ON" : "OFF";
             p.label[ROW_SMOOTH] = "SMOOTHING"; p.value[ROW_SMOOTH] = smooths[speed.smooth];
-            p.label[ROW_PACE] = "PACE"; p.value[ROW_PACE] = speed.fast ? "FAST" : "STEADY 30";
+            p.label[ROW_PACE] = "PACE"; p.value[ROW_PACE] = speed.fast == 1 ? "FAST" : speed.fast ? "STEADY 60" : "STEADY 30";
             p.label[ROW_CLOCK] = "CLOCK SPEED";
             static char mhz[24], hot[12];
             if (can) snprintf(mhz, sizeof mhz, "%d MHZ%s", clock * 100, clock == CLOCK_USUAL ? " NORMAL" : ""); else strcpy(mhz, "NOT HERE");

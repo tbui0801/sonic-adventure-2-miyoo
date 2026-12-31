@@ -1179,6 +1179,8 @@ static uint32_t take_fine(const uint32_t **sorted, uint32_t count)
 }
 
 static int under_way;
+unsigned pvr_gap; /* between the last two pictures on the screen */
+unsigned pvr_waited; /* us, for the picture before, by the last pvr_draw */
 static int counting, smoothing;
 void pvr_smooth(int how) { smoothing = how; }
 static char said[24];
@@ -1196,6 +1198,7 @@ void pvr_shown(void)
     const uint64_t at = os_us();
     const uint32_t gap = at - last < 1000000 ? (uint32_t)(at - last) : 1000000;
     const uint32_t high = gap ? (500000 + gap / 2) / gap : GRAPH_H;
+    pvr_gap = gap;
     { static uint32_t before; uneven += gap > before ? gap - before : before - gap; before = gap; }
     last = at;
     memmove(graph, graph + 1, GRAPH - 1);
@@ -1312,7 +1315,7 @@ void pvr_draw(const struct pvr_frame *f)
     if (!counting) built->note[0][0] = 0;
     if (said[0] && os_us() > said_until) said[0] = 0;
     memcpy(built->said, said, sizeof said);
-    pvr_finish(); /* the one before */
+    { const uint64_t from = os_us(); pvr_finish(); /* the one before */ pvr_waited = (unsigned)(os_us() - from); }
     bury();
     any = 1;
     { struct scene *const s = built; built = drawn; drawn = s; }

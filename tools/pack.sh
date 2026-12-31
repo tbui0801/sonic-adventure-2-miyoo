@@ -31,7 +31,7 @@ mkdir -p saves
 chmod +x ./sa2 2>/dev/null
 exec ./sa2 >> log.txt 2>&1
 E
-cp build/icon.png "$to/icon.png" 2>/dev/null
+cp art/icon.png "$to/icon.png"
 chmod +x "$to/launch.sh" "$to/sa2"
 mkdir -p "$to/disc/SONIC2"
 # on a Mac clones, which take no room of their own
@@ -53,4 +53,4 @@ export WRAPPER_SWITCHER=/mnt/SDCARD/.tmp_update/.runGameSwitcher
 cd "$APP" || exit 1
 exec sh "$APP/launch.sh"
 E
-cp build/ports.png "$ports/Imgs/Sonic Adventure 2.png" 2>/dev/null || echo "no picture for Ports"
+cp art/ports.png "$ports/Imgs/Sonic Adventure 2.png"

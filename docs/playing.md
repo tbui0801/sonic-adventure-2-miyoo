@@ -17,7 +17,7 @@ Start the game from **Ports**. Onion's Game Switcher only knows games that were 
 | MENU | Keep your place and leave |
 | POWER | Keep your place and sleep |
 | SELECT | Open the [settings](#settings). In a Chao garden: open the [Chao menu](chao.md) |
-| R + SELECT | Steady 30 frames a second, or as fast as it can |
+| R + SELECT | Change the pace: steady 30, steady 60, or fast |
 | L + SELECT | Open the settings, in a Chao garden too |
 | SELECT + START, held for a second | Leave **without** keeping your place |
 
@@ -31,7 +31,7 @@ The game stands still while they are open, and most changes show at once behind 
 |---|---|
 | Frame rate | Shows or hides the [graph](#frame-rate) |
 | Smoothing | [Smoother edges](#smoother-edges): off, edges, soft |
-| Pace | A steady 30 frames a second, or as fast as it can |
+| Pace | [Steady 30, steady 60, or fast](#pace) |
 | Clock speed | 1200 MHz is normal. Up to 1800 is overclocking: more heat, less battery, and not every Miyoo is stable there. Go up a step at a time. It takes effect when you close the settings |
 | Temperature | The processor's, only to read |
 
@@ -53,9 +53,19 @@ The settings can show a small graph in the corner. Both of these were taken on a
 
 - The top number is frames a second. The bottom one is the longest wait for a frame, in milliseconds.
 - Green is 26 or more, yellow is in between, red is under 20. The line marks 30.
-- The steady setting aims for an even 30. The fast one, marked **F**, shows as many as it can, but less evenly.
+- **F** marks the fast pace.
 
-On a real Mini Plus, City Escape, Sand Ocean and Iron Gate hold 30 nearly all the time. The slowest second in a full City Escape ride was 26.
+### Pace
+
+| | What it does |
+|---|---|
+| Steady 30 | An even 30. The usual one |
+| Steady 60 | An even 60 where the scene is light enough, an even 30 where it is not. Made for a clock speed of 1800 MHz |
+| Fast | As many as it can, but less evenly |
+
+Steady 60 does not mean 60 everywhere. On a real Mini Plus at 1800 MHz, a City Escape ride ran at 60 for about a quarter of the time and averaged 36.5. Metal Harbor stayed at 30 nearly throughout. Fast averaged 45 in City Escape, going up and down between 33 and 55.
+
+At the normal clock and Steady 30, City Escape, Sand Ocean and Iron Gate hold 30 nearly all the time. The slowest second in a full City Escape ride was 26.
 
 ## Smoother edges
 

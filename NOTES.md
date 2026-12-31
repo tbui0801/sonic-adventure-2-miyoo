@@ -59,6 +59,11 @@ to row in `fill`. Left to try: half-size texels (16 bits), less detail in heavy 
   and yet up to 45 of 60 pictures were late. The demo ride went from 25.3 to 29.7 a second. Whichever core ends the last band hands the picture on (`done` in pvr.c). Where the page
   is not free yet, bands are drawn first and shown after; both cores may then wait for it, so its end is a broadcast (a signal froze the game, on the device only).
   The old way (R + SELECT, "F") changed its step on 47% of the pictures of Sand Ocean in qemu, the even one on 1%.
+- Steady 60 (`sixtieths`, `.speed` pace 2, `SA2_FAST=2`): a step each sixtieth where the cores' work a picture is under 14.8 ms, else two; four late ones in 24 pictures bring it down.
+  It needed three things. The screen's third page (`turns` in linux.c): with two, drawing stood waiting for the turn. The game's own wait (`frame_wait`) off in stages, as it slid against our beat
+  (`beat_wait`). And late only past 1.65 refreshes (`SA2_SLACK`): at 60 a step begins some 12.4 ms after the beat, picture for picture, and the bound of 12.5 took that for late.
+  On the device at 1800 MHz: City Escape 36.5 a second (37% of pictures at 60), Metal Harbor 29.8 (8%), whose busier core is over 15 ms in more than half the ride. It is slow to climb back.
+  `SA2_PACE=1` logs the last pictures' times at each fall. `SA2_PAGES=2` takes the third page away.
 - `SA2_PROFILE=1` logs where both threads are every 3 ms or so of their time; `tools/profile.py LOG FOLDER stg13` in the container names the functions. The log's `cores:` line is each core's
   work a picture and the late ones. On the device solid triangles take 36 and 52% of the cores, spread evenly over the code: no slow-memory spot. NEON's reciprocal estimate was slower
   than the division, and 7% fewer instructions in `fill` gave 1% in time: measure there, not in qemu.

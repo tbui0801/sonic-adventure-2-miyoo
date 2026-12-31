@@ -57,6 +57,7 @@ Each picture is also shown one screen refresh (17 ms) later than it could be. Be
 | `port/` | The stand-in console, and the Chao additions |
 | `tools/` | Reading the disc, building, packing, testing |
 | `bench/` | Comparing and measuring the renderer |
+| `art/` | The icon and the picture for Ports, our own; `tools/art.swift` draws them |
 | `external/` | The MP3 decoder; the build puts SH4ZAM here too |
 | `docs/` | These pages and their pictures |
 
