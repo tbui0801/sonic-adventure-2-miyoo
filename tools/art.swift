@@ -29,25 +29,20 @@ func put(_ c: CGContext, _ path: CGPath, x: CGFloat, y: CGFloat, width: CGFloat,
 // blue over red for the two stories, a white wave between, and the 2
 func emblem(_ c: CGContext, x: CGFloat, y: CGFloat, r: CGFloat) {
     let two = placed(outline("2", 100, .black), x: x, y: y, width: r * 0.98, lean: 0.16)
-    ground(c, x: x, y: y, r: r, wavy: true)
-    c.saveGState() // no wave close to the 2
-    c.addPath(two.copy(strokingWithWidth: r * 0.2, lineCap: .round, lineJoin: .round, miterLimit: 1)); c.clip()
-    ground(c, x: x, y: y, r: r, wavy: false)
-    c.restoreGState()
-    c.setFillColor(white); c.addPath(two); c.fillPath()
-}
-func ground(_ c: CGContext, x: CGFloat, y: CGFloat, r: CGFloat, wavy: Bool) {
     c.saveGState()
-    c.translateBy(x: x, y: y); c.scaleBy(x: r, y: r)
-    c.addEllipse(in: CGRect(x: -1, y: -1, width: 2, height: 2)); c.clip()
-    c.setFillColor(blue); c.fill(CGRect(x: -1, y: -1, width: 2, height: 2))
+    c.addEllipse(in: CGRect(x: x - r, y: y - r, width: 2 * r, height: 2 * r)); c.clip()
+    c.setFillColor(blue); c.fill(CGRect(x: x - r, y: y - r, width: 2 * r, height: 2 * r))
+    var place = CGAffineTransform(translationX: x, y: y).scaledBy(x: r, y: r)
     let wave = CGMutablePath()
     wave.move(to: CGPoint(x: -1.1, y: -0.35)); wave.addCurve(to: CGPoint(x: 1.1, y: 0.35), control1: CGPoint(x: -0.3, y: 0.55), control2: CGPoint(x: 0.3, y: -0.55))
     let low = wave.mutableCopy()!
     low.addLine(to: CGPoint(x: 1.1, y: -1.1)); low.addLine(to: CGPoint(x: -1.1, y: -1.1)); low.closeSubpath()
-    c.setFillColor(red); c.addPath(low); c.fillPath()
-    if wavy { c.setStrokeColor(white); c.setLineWidth(0.09); c.addPath(wave); c.strokePath() }
+    c.setFillColor(red); c.addPath(low.copy(using: &place)!); c.fillPath()
+    // the wave stops short of the 2
+    let near = two.copy(strokingWithWidth: r * 0.2, lineCap: .round, lineJoin: .round, miterLimit: 1).union(two)
+    c.setFillColor(white); c.addPath(wave.copy(using: &place)!.copy(strokingWithWidth: r * 0.09, lineCap: .butt, lineJoin: .round, miterLimit: 1).subtracting(near)); c.fillPath()
     c.restoreGState()
+    c.setFillColor(white); c.addPath(two); c.fillPath()
 }
 picture("art/icon.png", 74, 74) { emblem($0, x: 37, y: 37, r: 35) }
 picture("art/ports.png", 250, 340) { c in
