@@ -16,6 +16,8 @@ Or put the image into a folder called `disc` and run `./build.sh`.
 
 The script checks the disc, fetches the decompilation, takes the game's data off your disc, compiles everything, and packs it into `build/card`.
 
+It took 38 minutes on the Mac it was tried on, with the container already made; the first time takes longer. Most of that is step 4 of 7, which counts to 68.
+
 If it stops, run it again. It goes on where it was. `JOBS=2 ./build.sh` is easier on a small computer.
 
 ## Put it on the Miyoo

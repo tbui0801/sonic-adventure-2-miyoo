@@ -4,6 +4,8 @@
 
 The Dreamcast game, running directly on the Miyoo. It is not an emulator.
 
+**This is a beta.** The stages, bosses and Chao World run, but nobody has played it from start to finish on this version yet. Films, reverb and some shadows are missing. Save normally and often.
+
 | | | |
 |---|---|---|
 | ![Metal Harbor](docs/images/metal-harbor.png) | ![Radical Highway](docs/images/radical-highway.png) | ![Sand Ocean](docs/images/sand-ocean.png) |
@@ -13,7 +15,7 @@ The Dreamcast game, running directly on the Miyoo. It is not an emulator.
 
 You need a Miyoo Mini Plus with Onion, [Docker](https://www.docker.com/) on your computer, and **your own US disc** as an image file.
 
-1. Run `./build.sh "Sonic Adventure 2 (USA).chd"`
+1. Run `./build.sh "Sonic Adventure 2 (USA).chd"`. It takes a while: about 40 minutes on the Mac it was tried on, longer the first time.
 2. Copy everything inside `build/card` to your Miyoo's SD card.
 3. Start it from **Ports**.
 
