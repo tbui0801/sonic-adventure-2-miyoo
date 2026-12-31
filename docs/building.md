@@ -38,5 +38,6 @@ If it stops, run it again. It goes on where it was. `JOBS=2 ./build.sh` is easie
 - Not connected with SEGA. Sonic Adventure 2 belongs to SEGA.
 - No game code or game data is in this repository. The screenshots show SEGA's game.
 - The [decompilation](https://github.com/reshaped/sonic-adventure-2) gives no license for the game's code, only for its tools and engine (MIT). None of its files are in here; `build.sh` fetches them from its authors, along with [SH4ZAM](https://github.com/gyrovorbis/sh4zam).
+- This port's own code is under the [MIT license](../LICENSE). That covers neither the game, nor the screenshots of it, nor the decompilation.
 - `external/minimp3` is CC0.
 - `build/card` contains your disc's files. Do not share it.

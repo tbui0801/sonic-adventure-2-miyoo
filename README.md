@@ -52,4 +52,4 @@ Sources for the other versions: [Wikipedia](https://en.wikipedia.org/wiki/Sonic_
 - [Testing](docs/testing.md): running it without a Miyoo
 - [Developer notes](NOTES.md): the full technical log
 
-Not connected with SEGA. Nothing of the game itself can be downloaded here, apart from the screenshots. [More on rights](docs/building.md#rights).
+The port's own code is under the [MIT license](LICENSE); the game and the screenshots of it are SEGA's. Not connected with SEGA. Nothing of the game itself can be downloaded here, apart from the screenshots. [More on rights](docs/building.md#rights).
